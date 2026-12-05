@@ -59,10 +59,13 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
 }) => {
   const {
     user,
+    authReady,
     memberProfile,
     isAdmin,
     capturedRefCode,
+    telegramAuthConfigured,
     signInWithGoogle,
+    signInWithTelegram,
     signOutUser,
     completeRegistration,
     saveQuestsProgress,
@@ -77,6 +80,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
   const [registerError, setRegisterError] = useState('');
   const [telegramInput, setTelegramInput] = useState('');
   const [sponsorInput, setSponsorInput] = useState(capturedRefCode || '');
+  const [autoAuthTried, setAutoAuthTried] = useState(false);
 
   // Interactive Partner "If You Do This" Scenario State
   const [scenarioSales, setScenarioSales] = useState<number>(10);
@@ -84,9 +88,46 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     EARNING_SCENARIOS[2].id
   );
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedTgLink, setCopiedTgLink] = useState(false);
 
   const reducedMotion = useReducedMotion();
-  const { isTelegramEnv, tgUser } = useTelegramWebApp();
+  const { isTelegramEnv, tgUser, initData, openExternalUrl } = useTelegramWebApp();
+
+  useEffect(() => {
+    if (tgUser?.username && !telegramInput) {
+      setTelegramInput(`@${tgUser.username}`);
+    }
+  }, [tgUser, telegramInput]);
+
+  useEffect(() => {
+    if (capturedRefCode && !sponsorInput) {
+      setSponsorInput(capturedRefCode);
+    }
+  }, [capturedRefCode, sponsorInput]);
+
+  useEffect(() => {
+    if (
+      authReady &&
+      !user &&
+      isTelegramEnv &&
+      initData &&
+      telegramAuthConfigured &&
+      !autoAuthTried
+    ) {
+      setAutoAuthTried(true);
+      signInWithTelegram(initData).catch(() => {
+        // User can tap button explicitly if silent sign-in fails
+      });
+    }
+  }, [
+    authReady,
+    user,
+    isTelegramEnv,
+    initData,
+    telegramAuthConfigured,
+    autoAuthTried,
+    signInWithTelegram,
+  ]);
 
   useEffect(() => {
     if (memberProfile) {
@@ -135,11 +176,22 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
       ? `${window.location.origin}${import.meta.env.BASE_URL || '/'}?ref=${memberProfile.referralCode}`
       : '';
 
+  const telegramBotReferralUrl = memberProfile
+    ? `https://t.me/${SITE_CONFIG.social.telegramBotUsername}?start=${memberProfile.referralCode}`
+    : '';
+
   const handleCopyReferral = () => {
     if (!referralUrl) return;
     navigator.clipboard?.writeText(referralUrl).catch(() => {});
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1800);
+  };
+
+  const handleCopyTelegramReferral = () => {
+    if (!telegramBotReferralUrl) return;
+    navigator.clipboard?.writeText(telegramBotReferralUrl).catch(() => {});
+    setCopiedTgLink(true);
+    window.setTimeout(() => setCopiedTgLink(false), 1800);
   };
 
   const handleQuickAffiliateSetup = async () => {
@@ -148,12 +200,20 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     try {
       let currentUser = user;
       if (!currentUser) {
-        currentUser = await signInWithGoogle();
+        if (isTelegramEnv && initData) {
+          currentUser = await signInWithTelegram(initData);
+        } else {
+          currentUser = await signInWithGoogle();
+        }
       }
       if (!currentUser) return;
+      const tgFullName = [tgUser?.first_name, tgUser?.last_name]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
       await completeRegistration({
         displayName:
-          currentUser.displayName || tgUser?.first_name || 'quidproquo. Partner',
+          currentUser.displayName || tgFullName || tgUser?.username || 'quidproquo. Partner',
         telegramHandle:
           telegramInput.trim() || (tgUser?.username ? `@${tgUser.username}` : ''),
         accountType: 'affiliate',
@@ -253,7 +313,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl bg-[#68C9CD] text-[#08191D] text-xs font-semibold hover:bg-[#BDE9E7] transition-colors whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>Sign In</span>
+              <span>{isTelegramEnv ? 'Telegram Sign In' : 'Sign In'}</span>
             </button>
           )}
         </div>
@@ -338,8 +398,9 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                     Activate your unique trackable referral link
                   </h2>
                   <p className="text-xs sm:text-sm text-[#9DBABC] mt-1">
-                    Sign in with Google to generate your personal referral code, track
-                    signups in real time, and save quest progress.
+                    {isTelegramEnv
+                      ? 'Continue with Telegram in one tap to generate your personal referral code, track signups in real time, and save quest progress.'
+                      : 'Sign in with Google to generate your personal referral code, track signups in real time, and save quest progress.'}
                   </p>
                 </div>
               </div>
@@ -371,9 +432,26 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                     ? 'Creating Profile...'
                     : user
                     ? 'Generate My Referral Link'
+                    : isTelegramEnv
+                    ? 'Continue with Telegram'
                     : 'Sign In & Register Free'}
                 </button>
               </div>
+              {isTelegramEnv && !user && !telegramAuthConfigured && typeof window !== 'undefined' && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-[#9DBABC]">
+                  <span>
+                    Prefer Google Sign-In? Telegram&apos;s in-app viewer blocks Google popups—open in your phone browser instead.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openExternalUrl(window.location.href)}
+                    className="inline-flex items-center gap-1 text-[#68C9CD] font-semibold hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <span>Open in Browser</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {registerError && (
                 <p className="text-xs text-rose-300" role="alert">
                   {registerError}
@@ -637,35 +715,67 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                   </div>
 
                   {/* Live Unique Referral Link Kit */}
-                  <div className="rounded-2xl p-6 bg-[#102B30]/70 border border-[#29494D] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD] mb-1">
-                        {memberProfile
-                          ? `Your Unique Referral Link (${memberProfile.referralCode})`
-                          : 'Sign in above to receive your unique referral link'}
-                      </p>
-                      <p className="font-mono-tabular text-xs sm:text-sm text-[#F5FAFA] truncate">
-                        {referralUrl || 'Not registered yet'}
-                      </p>
+                  <div className="rounded-2xl p-6 bg-[#102B30]/70 border border-[#29494D] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD] mb-1">
+                          {memberProfile
+                            ? `Your Website Referral Link (${memberProfile.referralCode})`
+                            : 'Sign in above to receive your unique referral link'}
+                        </p>
+                        <p className="font-mono-tabular text-xs sm:text-sm text-[#F5FAFA] truncate">
+                          {referralUrl || 'Not registered yet'}
+                        </p>
+                      </div>
+                      {referralUrl && (
+                        <button
+                          type="button"
+                          onClick={handleCopyReferral}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-xs font-semibold text-[#BDE9E7] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {copiedLink ? (
+                            <>
+                              <Check className="w-4 h-4 text-[#68C9CD]" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-4 h-4" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
-                    {referralUrl && (
-                      <button
-                        type="button"
-                        onClick={handleCopyReferral}
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-xs font-semibold text-[#BDE9E7] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        {copiedLink ? (
-                          <>
-                            <Check className="w-4 h-4 text-[#68C9CD]" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-4 h-4" />
-                            <span>Copy Link</span>
-                          </>
-                        )}
-                      </button>
+
+                    {telegramBotReferralUrl && (
+                      <div className="pt-4 border-t border-[#29494D]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9DBABC] mb-1">
+                            Telegram Bot Invite Link
+                          </p>
+                          <p className="font-mono-tabular text-xs text-[#BDE9E7] truncate">
+                            {telegramBotReferralUrl}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCopyTelegramReferral}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-xl bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-xs font-semibold text-[#BDE9E7] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {copiedTgLink ? (
+                            <>
+                              <Check className="w-4 h-4 text-[#68C9CD]" />
+                              <span>Copied Bot Link</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Copy Bot Link</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     )}
                   </div>
 

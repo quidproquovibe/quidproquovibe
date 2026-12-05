@@ -1,6 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  signInWithCustomToken,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
+import { SITE_CONFIG } from '../config/site';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -24,12 +31,15 @@ interface AuthContextValue {
   profileLoading: boolean;
   isAdmin: boolean;
   capturedRefCode: string;
+  telegramAuthConfigured: boolean;
   setCapturedRefCode: (code: string) => void;
   signInWithGoogle: () => Promise<User | null>;
+  signInWithTelegram: (initData: string) => Promise<User | null>;
   signOutUser: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   completeRegistration: (params: {
     displayName: string;
+    email?: string;
     telegramHandle: string;
     accountType: 'affiliate' | 'starter_pending';
     pathway: MemberPathway;
@@ -48,10 +58,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [memberProfile, setMemberProfile] = useState<MemberProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+
+  const telegramAuthConfigured = Boolean(SITE_CONFIG.integrations.telegramAuthEndpoint);
+
   const [capturedRefCode, setCapturedRefCodeState] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
     const params = new URLSearchParams(window.location.search);
-    const urlRef = normalizeReferralCode(params.get('ref') || '');
+    const urlRef = normalizeReferralCode(
+      params.get('ref') ||
+        window.Telegram?.WebApp?.initDataUnsafe?.start_param ||
+        ''
+    );
     if (isValidReferralCodeFormat(urlRef)) {
       try {
         window.localStorage.setItem(REF_STORAGE_KEY, urlRef);
@@ -68,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  const setCapturedRefCode = (raw: string) => {
+  const setCapturedRefCode = useCallback((raw: string) => {
     const clean = normalizeReferralCode(raw);
     setCapturedRefCodeState(clean);
     try {
@@ -80,7 +97,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const startParam = normalizeReferralCode(
+      window.Telegram?.WebApp?.initDataUnsafe?.start_param || ''
+    );
+    if (isValidReferralCodeFormat(startParam) && !capturedRefCode) {
+      setCapturedRefCode(startParam);
+    }
+  }, [capturedRefCode, setCapturedRefCode]);
 
   const loadProfileAndAdmin = useCallback(async (firebaseUser: User | null) => {
     if (!firebaseUser) {
@@ -99,13 +125,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         firebaseUser.emailVerified
       ) {
         setIsAdmin(true);
-      } else {
+      } else if (firebaseUser.emailVerified) {
         try {
           const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
           setIsAdmin(adminSnap.exists());
         } catch {
           setIsAdmin(false);
         }
+      } else {
+        setIsAdmin(false);
       }
     } finally {
       setProfileLoading(false);
@@ -126,6 +154,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return cred.user;
   };
 
+  const signInWithTelegram = useCallback(
+    async (initData: string) => {
+      const endpoint = SITE_CONFIG.integrations.telegramAuthEndpoint.replace(/\/+$/, '');
+      if (!endpoint) {
+        throw new Error(
+          'Telegram Sign-In endpoint is not connected yet. Deploy workers/telegram-bot-worker.js and set VITE_TELEGRAM_AUTH_ENDPOINT, or open in an external browser for Google Sign-In.'
+        );
+      }
+      if (!initData) {
+        throw new Error('Open this Mini App inside Telegram to sign in with Telegram.');
+      }
+
+      const response = await fetch(`${endpoint}/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.token) {
+        throw new Error(payload.error || 'Telegram verification failed.');
+      }
+
+      if (payload.startParam && isValidReferralCodeFormat(payload.startParam)) {
+        setCapturedRefCode(payload.startParam);
+      }
+
+      const cred = await signInWithCustomToken(auth, payload.token);
+      return cred.user;
+    },
+    [setCapturedRefCode]
+  );
+
   const signOutUser = async () => {
     await signOut(auth);
     setMemberProfile(null);
@@ -138,13 +199,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const completeRegistration = async (params: {
     displayName: string;
+    email?: string;
     telegramHandle: string;
     accountType: 'affiliate' | 'starter_pending';
     pathway: MemberPathway;
     sponsorCodeOverride?: string;
   }) => {
     const current = auth.currentUser;
-    if (!current || !current.email) return null;
+    if (!current) return null;
 
     const existing = await fetchMemberProfile(current.uid);
     if (existing) {
@@ -152,10 +214,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return existing;
     }
 
+    const resolvedEmail = (
+      params.email?.trim() ||
+      current.email ||
+      `${current.uid}@telegram.quidproquo.local`
+    ).slice(0, 120);
+
     const created = await createMemberAccount({
       uid: current.uid,
-      displayName: params.displayName || current.displayName || 'Member',
-      email: current.email,
+      displayName: params.displayName || current.displayName || 'quidproquo. Member',
+      email: resolvedEmail,
       telegramHandle: params.telegramHandle,
       accountType: params.accountType,
       pathway: params.pathway,
@@ -186,8 +254,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profileLoading,
         isAdmin,
         capturedRefCode,
+        telegramAuthConfigured,
         setCapturedRefCode,
         signInWithGoogle,
+        signInWithTelegram,
         signOutUser,
         refreshProfile,
         completeRegistration,

@@ -19,9 +19,11 @@ export const SITE_CONFIG = {
     telegramUrl:
       import.meta.env.VITE_SOCIAL_TELEGRAM_URL || 'https://t.me/+8tHk1CwKIIszZjBl',
     facebookUrl: import.meta.env.VITE_SOCIAL_FACEBOOK_URL || '',
-    telegramBotUsername: import.meta.env.VITE_TELEGRAM_BOT_USERNAME || '',
+    telegramBotUsername:
+      import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'quidproquoglobalbot',
   },
   integrations: {
+    telegramAuthEndpoint: import.meta.env.VITE_TELEGRAM_AUTH_ENDPOINT || '',
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
     supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
     marketDataEndpoint: import.meta.env.VITE_MARKET_DATA_ENDPOINT || '',

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, CheckCircle2, Copy, Send, X } from 'lucide-react';
 import { SITE_CONFIG } from '../config/site';
 import { useAuth } from '../context/AuthContext';
+import { useTelegramWebApp } from '../hooks/useTelegramWebApp';
 import {
   MemberPathway,
   normalizeReferralCode,
@@ -25,8 +26,10 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     memberProfile,
     capturedRefCode,
     signInWithGoogle,
+    signInWithTelegram,
     completeRegistration,
   } = useAuth();
+  const { isTelegramEnv, tgUser, initData } = useTelegramWebApp();
 
   const [name, setName] = useState('');
   const [telegramHandle, setTelegramHandle] = useState('');
@@ -82,6 +85,12 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     onClose();
   };
 
+  useEffect(() => {
+    if (tgUser?.username && !telegramHandle) {
+      setTelegramHandle(`@${tgUser.username}`);
+    }
+  }, [tgUser, telegramHandle]);
+
   const handleRegisterWithGoogle = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -90,19 +99,30 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     try {
       let currentUser = user;
       if (!currentUser) {
-        currentUser = await signInWithGoogle();
+        if (isTelegramEnv && initData) {
+          currentUser = await signInWithTelegram(initData);
+        } else {
+          currentUser = await signInWithGoogle();
+        }
       }
-      if (!currentUser || !currentUser.email) {
-        setError('Google sign-in is required to generate your unique referral link.');
+      if (!currentUser) {
+        setError('Sign-in is required to generate your unique referral link.');
         setSubmitting(false);
         return;
       }
 
-      const finalName = name.trim() || currentUser.displayName || 'Member';
+      const finalName =
+        name.trim() ||
+        currentUser.displayName ||
+        [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ') ||
+        'Member';
+      const resolvedEmail =
+        currentUser.email || `${currentUser.uid}@telegram.quidproquo.local`;
       const cleanSponsor = normalizeReferralCode(sponsorCode);
 
       await completeRegistration({
         displayName: finalName,
+        email: resolvedEmail,
         telegramHandle: telegramHandle.trim(),
         accountType,
         pathway,
@@ -112,7 +132,7 @@ export const InterestModal: React.FC<InterestModalProps> = ({
       await submitInterestLead({
         uid: currentUser.uid,
         name: finalName,
-        email: currentUser.email,
+        email: resolvedEmail,
         telegramHandle: telegramHandle.trim(),
         pathway: `${accountType === 'affiliate' ? 'Free Affiliate' : 'Starter ($50)'} · ${pathway}`,
         referredByCode: cleanSponsor,
@@ -376,8 +396,9 @@ export const InterestModal: React.FC<InterestModalProps> = ({
                 )}
 
                 <p className="text-xs text-[#9DBABC] leading-relaxed">
-                  Sign in with Google to verify your identity, record your registration,
-                  and receive your unique trackable referral link immediately.
+                  {isTelegramEnv
+                    ? 'Verify with Telegram to record your registration and receive your unique trackable referral link immediately.'
+                    : 'Sign in with Google to verify your identity, record your registration, and receive your unique trackable referral link immediately.'}
                 </p>
 
                 <div className="pt-2 flex flex-col sm:flex-row gap-3">
@@ -390,6 +411,8 @@ export const InterestModal: React.FC<InterestModalProps> = ({
                       ? 'Saving...'
                       : user
                       ? 'Complete Registration'
+                      : isTelegramEnv
+                      ? 'Continue with Telegram'
                       : 'Continue with Google'}
                   </button>
                   <button
