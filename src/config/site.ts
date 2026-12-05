@@ -23,7 +23,9 @@ export const SITE_CONFIG = {
       import.meta.env.VITE_TELEGRAM_BOT_USERNAME || 'quidproquoglobalbot',
   },
   integrations: {
-    telegramAuthEndpoint: import.meta.env.VITE_TELEGRAM_AUTH_ENDPOINT || '',
+    telegramAuthEndpoint:
+      import.meta.env.VITE_TELEGRAM_AUTH_ENDPOINT ||
+      'https://quidproquotelegram.cold-union-1cd5.workers.dev',
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
     supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
     marketDataEndpoint: import.meta.env.VITE_MARKET_DATA_ENDPOINT || '',
