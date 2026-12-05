@@ -272,9 +272,9 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/auth/telegram') {
       try {
-        if (!env.TELEGRAM_BOT_TOKEN || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) {
+        if (!env.TELEGRAM_BOT_TOKEN) {
           return jsonResponse(
-            { error: 'Worker secrets are not configured yet.' },
+            { error: 'TELEGRAM_BOT_TOKEN secret is not configured in Cloudflare yet.' },
             500,
             corsHeaders
           );
@@ -291,21 +291,24 @@ export default {
           env.TELEGRAM_BOT_TOKEN
         );
 
-        const uid = `tg_${user.id}`;
-        const token = await createFirebaseCustomToken({
-          clientEmail: env.FIREBASE_CLIENT_EMAIL,
-          privateKeyPem: env.FIREBASE_PRIVATE_KEY,
-          uid,
-          claims: {
-            telegram_verified: true,
-            telegram_id: String(user.id),
-            telegram_username: user.username ? String(user.username) : '',
-          },
-        });
+        let token = null;
+        if (env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
+          token = await createFirebaseCustomToken({
+            clientEmail: env.FIREBASE_CLIENT_EMAIL,
+            privateKeyPem: env.FIREBASE_PRIVATE_KEY,
+            uid: `tg_${user.id}`,
+            claims: {
+              telegram_verified: true,
+              telegram_id: String(user.id),
+              telegram_username: user.username ? String(user.username) : '',
+            },
+          });
+        }
 
         return jsonResponse(
           {
-            token,
+            verified: true,
+            ...(token ? { token } : {}),
             user: {
               id: user.id,
               firstName: user.first_name || '',

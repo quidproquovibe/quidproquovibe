@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
+  signInAnonymously,
   signInWithCustomToken,
   signInWithPopup,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -173,7 +175,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.token) {
+      if (!response.ok || (!payload.token && !payload.verified)) {
         throw new Error(payload.error || 'Telegram verification failed.');
       }
 
@@ -181,8 +183,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCapturedRefCode(payload.startParam);
       }
 
-      const cred = await signInWithCustomToken(auth, payload.token);
-      return cred.user;
+      if (payload.token) {
+        const cred = await signInWithCustomToken(auth, payload.token);
+        return cred.user;
+      }
+
+      try {
+        const cred = await signInAnonymously(auth);
+        const tgDisplayName = [
+          payload.user?.firstName,
+          payload.user?.lastName,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || (payload.user?.username ? `@${payload.user.username}` : 'Telegram Member');
+
+        if (!cred.user.displayName && tgDisplayName) {
+          await updateProfile(cred.user, { displayName: tgDisplayName }).catch(() => {});
+        }
+        return cred.user;
+      } catch (firebaseErr) {
+        const msg =
+          firebaseErr instanceof Error ? firebaseErr.message : String(firebaseErr);
+        if (
+          msg.includes('operation-not-allowed') ||
+          msg.includes('admin-restricted-operation')
+        ) {
+          throw new Error(
+            'Enable Anonymous sign-in in Firebase Console -> Authentication -> Sign-in method -> Anonymous.'
+          );
+        }
+        throw firebaseErr;
+      }
     },
     [setCapturedRefCode]
   );
