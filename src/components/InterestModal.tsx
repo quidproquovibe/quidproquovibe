@@ -8,6 +8,7 @@ import {
   MemberPathway,
   normalizeReferralCode,
   submitInterestLead,
+  submitStarterPaymentClaim,
 } from '../services/firestoreService';
 
 interface InterestModalProps {
@@ -38,10 +39,12 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     'affiliate'
   );
   const [pathway, setPathway] = useState<MemberPathway>('self-trade');
+  const [txHashInput, setTxHashInput] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedWallet, setCopiedWallet] = useState(false);
 
   useEffect(() => {
     if (initialTopic.toLowerCase().includes('managed')) {
@@ -134,9 +137,19 @@ export const InterestModal: React.FC<InterestModalProps> = ({
         name: finalName,
         email: resolvedEmail,
         telegramHandle: telegramHandle.trim(),
-        pathway: `${accountType === 'affiliate' ? 'Free Affiliate' : 'Starter ($50)'} · ${pathway}`,
+        pathway: `${accountType === 'affiliate' ? 'Free Affiliate' : 'Starter ($50 · USDC-ARB20)'} · ${pathway}`,
         referredByCode: cleanSponsor,
       });
+
+      if (accountType === 'starter_pending' && txHashInput.trim().length >= 8) {
+        await submitStarterPaymentClaim({
+          uid: currentUser.uid,
+          memberName: finalName,
+          telegramHandle: telegramHandle.trim(),
+          sponsorCode: cleanSponsor,
+          txHash: txHashInput.trim(),
+        });
+      }
 
       setSubmitted(true);
     } catch (err) {
@@ -160,6 +173,12 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     navigator.clipboard?.writeText(personalReferralUrl).catch(() => {});
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const copyWalletAddress = () => {
+    navigator.clipboard?.writeText(SITE_CONFIG.payment.address).catch(() => {});
+    setCopiedWallet(true);
+    window.setTimeout(() => setCopiedWallet(false), 1800);
   };
 
   return (
@@ -259,6 +278,45 @@ export const InterestModal: React.FC<InterestModalProps> = ({
                         )}
                       </button>
                     </div>
+                  </div>
+                )}
+
+                {memberProfile?.accountType !== 'starter_active' && (
+                  <div className="p-4 rounded-2xl bg-[#102B30]/70 border border-[#29494D] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD]">
+                        Starter ($50) · {SITE_CONFIG.payment.network}
+                      </p>
+                      <span className="font-mono-tabular text-xs text-[#BDE9E7]">
+                        50 {SITE_CONFIG.payment.asset}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-tabular text-[11px] sm:text-xs text-[#F5FAFA] break-all">
+                        {SITE_CONFIG.payment.address}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={copyWalletAddress}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-xs font-medium text-[#BDE9E7] shrink-0"
+                      >
+                        {copiedWallet ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#68C9CD]" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-[#9DBABC]">
+                      Send strictly on {SITE_CONFIG.payment.network}. You can submit your TX
+                      hash anytime inside /app.
+                    </p>
                   </div>
                 )}
 
@@ -388,6 +446,53 @@ export const InterestModal: React.FC<InterestModalProps> = ({
                     />
                   </div>
                 </div>
+
+                {accountType === 'starter_pending' && (
+                  <div className="p-4 rounded-2xl bg-[#102B30]/75 border border-[#68C9CD]/40 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD]">
+                        Pay 50 USDC · {SITE_CONFIG.payment.network}
+                      </span>
+                      <span className="font-mono-tabular text-xs text-[#BDE9E7]">
+                        One-time
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#08191D] border border-[#29494D]">
+                      <span className="font-mono-tabular text-[11px] text-[#F5FAFA] break-all">
+                        {SITE_CONFIG.payment.address}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={copyWalletAddress}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#102B30] border border-[#29494D] hover:border-[#68C9CD] text-[11px] font-medium text-[#BDE9E7] shrink-0"
+                      >
+                        {copiedWallet ? (
+                          <>
+                            <Check className="w-3 h-3 text-[#68C9CD]" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-[#9DBABC]">
+                      Send strictly 50 USDC on <strong>Arbitrum One (ARB20)</strong>. Paste
+                      your transaction hash below if already sent (optional).
+                    </p>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={txHashInput}
+                      onChange={(e) => setTxHashInput(e.target.value)}
+                      placeholder="Arbitrum TX Hash 0x... (optional)"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#08191D] border border-[#29494D] font-mono-tabular text-xs text-[#F5FAFA] placeholder:text-[#9DBABC]/50 focus:outline-none focus:border-[#68C9CD]"
+                    />
+                  </div>
+                )}
 
                 {error && (
                   <p className="text-xs text-rose-300 font-medium" role="alert">

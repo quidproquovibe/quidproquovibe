@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   CheckCircle2,
   RefreshCw,
   Search,
@@ -11,16 +12,20 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   adminMarkReferralRefunded,
+  adminRejectPaymentClaim,
   adminUpdateLeadStatus,
   adminUpdateMemberAccount,
+  adminVerifyPaymentClaim,
   adminVerifyStarterSale,
   fetchAllLeadsAdmin,
   fetchAllMembersAdmin,
+  fetchAllPaymentClaimsAdmin,
   fetchAllReferralsAdmin,
   InterestLeadDoc,
   MemberAccountType,
   MemberProfile,
   MemberRank,
+  PaymentClaimDoc,
   ReferralRecord,
 } from '../services/firestoreService';
 
@@ -29,7 +34,7 @@ interface AdminConsolePageProps {
   onGoApp: () => void;
 }
 
-type AdminTab = 'referrals' | 'members' | 'leads';
+type AdminTab = 'payments' | 'referrals' | 'members' | 'leads';
 
 const RANKS: MemberRank[] = [
   'Associate',
@@ -45,10 +50,11 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   onGoApp,
 }) => {
   const { user, authReady, isAdmin, signInWithGoogle, signOutUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<AdminTab>('referrals');
+  const [activeTab, setActiveTab] = useState<AdminTab>('payments');
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [leads, setLeads] = useState<InterestLeadDoc[]>([]);
+  const [paymentClaims, setPaymentClaims] = useState<PaymentClaimDoc[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -59,14 +65,16 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [m, r, l] = await Promise.all([
+      const [m, r, l, p] = await Promise.all([
         fetchAllMembersAdmin(),
         fetchAllReferralsAdmin(),
         fetchAllLeadsAdmin(),
+        fetchAllPaymentClaimsAdmin(),
       ]);
       setMembers(m);
       setReferrals(r);
       setLeads(l);
+      setPaymentClaims(p);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to load admin records.'
@@ -183,6 +191,39 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
       l.email.toLowerCase().includes(normalizedQuery) ||
       l.referredByCode.toLowerCase().includes(normalizedQuery)
   );
+
+  const filteredPayments = paymentClaims.filter(
+    (p) =>
+      !normalizedQuery ||
+      p.memberName.toLowerCase().includes(normalizedQuery) ||
+      p.txHash.toLowerCase().includes(normalizedQuery) ||
+      p.sponsorCode.toLowerCase().includes(normalizedQuery) ||
+      p.status.toLowerCase().includes(normalizedQuery)
+  );
+
+  const handleVerifyPayment = async (claim: PaymentClaimDoc) => {
+    setActionBusyId(claim.id);
+    try {
+      await adminVerifyPaymentClaim(claim);
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Payment verification failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleRejectPayment = async (claimId: string) => {
+    setActionBusyId(claimId);
+    try {
+      await adminRejectPaymentClaim(claimId);
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Rejection failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
 
   const handleVerifySale = async (referral: ReferralRecord) => {
     setActionBusyId(referral.referredUid);
@@ -317,9 +358,10 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
 
         {/* Tabs & Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(
               [
+                { id: 'payments', label: `USDC Payments (${paymentClaims.length})` },
                 { id: 'referrals', label: `Referrals (${referrals.length})` },
                 { id: 'members', label: `Members & Affiliates (${members.length})` },
                 { id: 'leads', label: `Interest Leads (${leads.length})` },
@@ -346,13 +388,118 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search name, email, or QPQ code..."
+              placeholder="Search name, TX hash, or QPQ code..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#102B30] border border-[#29494D] text-xs text-[#F5FAFA] placeholder:text-[#9DBABC]/60 focus:outline-none focus:border-[#68C9CD]"
             />
           </div>
         </div>
 
         {/* Tab Content */}
+        {activeTab === 'payments' && (
+          <div className="rounded-2xl border border-[#29494D] bg-[#102B30]/55 overflow-hidden">
+            {filteredPayments.length === 0 ? (
+              <div className="p-12 text-center text-sm text-[#9DBABC]">
+                No USDC-ARB20 payment confirmations submitted yet. When members send 50 USDC to
+                0xf42207da7bc0aa6720d9e21be23ff2c5556afa39 and submit their TX hash, they appear
+                here.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-[#08191D] border-b border-[#29494D] text-xs text-[#9DBABC] uppercase">
+                    <tr>
+                      <th className="py-3.5 px-5">Member</th>
+                      <th className="py-3.5 px-5">Network / Amount</th>
+                      <th className="py-3.5 px-5">Arbitrum TX Hash</th>
+                      <th className="py-3.5 px-5">Sponsor</th>
+                      <th className="py-3.5 px-5">Status</th>
+                      <th className="py-3.5 px-5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#29494D]/70">
+                    {filteredPayments.map((claim) => {
+                      const busy = actionBusyId === claim.id;
+                      const isEvmHash = /^0x[a-fA-F0-9]{64}$/.test(claim.txHash);
+                      return (
+                        <tr key={claim.id} className="hover:bg-[#08191D]/40">
+                          <td className="py-4 px-5">
+                            <div className="font-medium text-[#F5FAFA]">{claim.memberName}</div>
+                            {claim.telegramHandle && (
+                              <div className="text-xs text-[#9DBABC]">{claim.telegramHandle}</div>
+                            )}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs text-[#BDE9E7]">
+                            ${claim.amountUsd} {claim.network}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[#F5FAFA]">
+                                {claim.txHash.length > 22
+                                  ? `${claim.txHash.slice(0, 12)}...${claim.txHash.slice(-8)}`
+                                  : claim.txHash}
+                              </span>
+                              {isEvmHash && (
+                                <a
+                                  href={`https://arbiscan.io/tx/${claim.txHash}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[#68C9CD] hover:underline"
+                                >
+                                  <span>Arbiscan</span>
+                                  <ArrowUpRight className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs text-[#68C9CD]">
+                            {claim.sponsorCode || 'Direct'}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs">
+                            <span
+                              className={
+                                claim.status === 'verified'
+                                  ? 'text-[#68C9CD]'
+                                  : claim.status === 'rejected'
+                                  ? 'text-rose-300'
+                                  : 'text-[#BDE9E7]'
+                              }
+                            >
+                              {claim.status}
+                            </span>
+                          </td>
+                          <td className="py-4 px-5 text-right space-x-2 whitespace-nowrap">
+                            {claim.status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleVerifyPayment(claim)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#68C9CD] text-[#08191D] text-xs font-semibold hover:bg-[#BDE9E7] disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Verify &amp; Activate</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleRejectPayment(claim.id)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-300 text-xs hover:bg-rose-950/40 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === 'referrals' && (
           <div className="rounded-2xl border border-[#29494D] bg-[#102B30]/55 overflow-hidden">
             {filteredReferrals.length === 0 ? (

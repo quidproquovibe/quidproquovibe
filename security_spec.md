@@ -21,3 +21,4 @@
 11. Oversized `displayName` (`> 80` chars) or invalid ID path (`1.5KB` string) -> `PERMISSION_DENIED`
 12. Client-forged `createdAt` timestamp not equal to `request.time` -> `PERMISSION_DENIED`
 13. Telegram/anonymous session (`email_verified: false`) attempting admin `list`, `/admins` access, or sale verification -> `PERMISSION_DENIED`
+14. User submitting `/paymentClaims/{id}` with altered `recipientAddress`, `amountUsd != 50`, or `status: 'verified'` -> `PERMISSION_DENIED`

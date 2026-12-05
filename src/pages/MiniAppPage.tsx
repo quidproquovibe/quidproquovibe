@@ -30,7 +30,10 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useTelegramWebApp } from '../hooks/useTelegramWebApp';
 import {
   fetchSponsorReferrals,
+  fetchUserPaymentClaims,
+  PaymentClaimDoc,
   ReferralRecord,
+  submitStarterPaymentClaim,
 } from '../services/firestoreService';
 import { MiniAppTab, PathwayId } from '../types';
 
@@ -89,6 +92,12 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
   );
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTgLink, setCopiedTgLink] = useState(false);
+  const [copiedWallet, setCopiedWallet] = useState(false);
+  const [paymentClaims, setPaymentClaims] = useState<PaymentClaimDoc[]>([]);
+  const [txHashInput, setTxHashInput] = useState('');
+  const [txBusy, setTxBusy] = useState(false);
+  const [txError, setTxError] = useState('');
+  const [txSuccess, setTxSuccess] = useState('');
 
   const reducedMotion = useReducedMotion();
   const { isTelegramEnv, tgUser, initData, openExternalUrl } = useTelegramWebApp();
@@ -143,6 +152,9 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     fetchSponsorReferrals(memberProfile.uid)
       .then((records) => setSponsorReferrals(records))
       .catch(() => {});
+    fetchUserPaymentClaims(memberProfile.uid)
+      .then((claims) => setPaymentClaims(claims))
+      .catch(() => {});
   }, [user, memberProfile]);
 
   const activeQuestList = memberProfile ? memberProfile.completedQuestIds : localQuests;
@@ -192,6 +204,38 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     navigator.clipboard?.writeText(telegramBotReferralUrl).catch(() => {});
     setCopiedTgLink(true);
     window.setTimeout(() => setCopiedTgLink(false), 1800);
+  };
+
+  const handleCopyWallet = () => {
+    navigator.clipboard?.writeText(SITE_CONFIG.payment.address).catch(() => {});
+    setCopiedWallet(true);
+    window.setTimeout(() => setCopiedWallet(false), 1800);
+  };
+
+  const handleSubmitPaymentTx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !memberProfile) return;
+    setTxError('');
+    setTxSuccess('');
+    setTxBusy(true);
+    try {
+      const created = await submitStarterPaymentClaim({
+        uid: user.uid,
+        memberName: memberProfile.displayName,
+        telegramHandle: memberProfile.telegramHandle,
+        sponsorCode: memberProfile.referredByCode,
+        txHash: txHashInput,
+      });
+      setPaymentClaims((prev) => [created, ...prev]);
+      setTxHashInput('');
+      setTxSuccess('Payment confirmation submitted. Admin verification activates your Starter account.');
+    } catch (err) {
+      setTxError(
+        err instanceof Error ? err.message : 'Unable to submit transaction hash.'
+      );
+    } finally {
+      setTxBusy(false);
+    }
   };
 
   const handleQuickAffiliateSetup = async () => {
@@ -564,6 +608,32 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                     </button>
                   </div>
 
+                  {memberProfile && !isStarterActive && (
+                    <div className="rounded-2xl p-6 bg-[#102B30]/75 border border-[#68C9CD]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD] mb-1">
+                          STARTER ACTIVATION · {SITE_CONFIG.payment.network}
+                        </p>
+                        <h2 className="font-display text-lg font-bold text-[#F5FAFA]">
+                          Activate $5,000 Evaluation (50 USDC)
+                        </h2>
+                        <p className="text-xs text-[#9DBABC] mt-1">
+                          {paymentClaims.some((c) => c.status === 'pending')
+                            ? 'Your Arbitrum USDC transaction is pending admin verification.'
+                            : 'Send 50 USDC on Arbitrum One (ARB20) and submit your TX hash to activate.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('trading')}
+                        className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs hover:bg-[#BDE9E7] transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span>Pay / Submit TX Hash</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
                   <div className="rounded-2xl p-6 bg-[#102B30]/50 border border-[#29494D] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <h2 className="font-display text-lg font-bold text-[#F5FAFA]">
@@ -681,6 +751,126 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Starter USDC-ARB20 Activation Card */}
+                  {!isStarterActive && (
+                    <div className="rounded-2xl p-6 sm:p-8 bg-[#102B30]/80 border border-[#68C9CD]/50 space-y-5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD] mb-1">
+                            STARTER ACTIVATION PAYMENT
+                          </p>
+                          <h2 className="font-display text-xl font-bold text-[#F5FAFA]">
+                            Send {SITE_CONFIG.payment.amountUsd} {SITE_CONFIG.payment.asset} on{' '}
+                            {SITE_CONFIG.payment.network}
+                          </h2>
+                        </div>
+                        <span className="font-mono-tabular text-sm font-semibold text-[#68C9CD]">
+                          50 USDC · One-time
+                        </span>
+                      </div>
+
+                      <div className="p-4 rounded-xl bg-[#08191D] border border-[#29494D] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[11px] uppercase tracking-wider text-[#9DBABC] mb-1">
+                            Recipient Wallet ({SITE_CONFIG.payment.networkCode})
+                          </p>
+                          <p className="font-mono-tabular text-xs sm:text-sm text-[#F5FAFA] break-all">
+                            {SITE_CONFIG.payment.address}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCopyWallet}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#102B30] border border-[#29494D] hover:border-[#68C9CD] text-xs font-semibold text-[#BDE9E7] shrink-0"
+                        >
+                          {copiedWallet ? (
+                            <>
+                              <Check className="w-4 h-4 text-[#68C9CD]" />
+                              <span>Copied Address</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-4 h-4" />
+                              <span>Copy Address</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <p className="text-xs text-[#9DBABC] leading-relaxed">
+                        Send strictly <strong>USDC on Arbitrum One (ARB20)</strong> to avoid
+                        lost funds. After transferring, paste your transaction hash below for
+                        admin verification.
+                      </p>
+
+                      {memberProfile ? (
+                        <form onSubmit={handleSubmitPaymentTx} className="space-y-3">
+                          <div className="flex flex-col sm:flex-row gap-3">
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={txHashInput}
+                              onChange={(e) => setTxHashInput(e.target.value)}
+                              placeholder="Paste Arbitrum TX Hash (0x...)"
+                              className="flex-1 px-4 py-3 rounded-xl bg-[#08191D] border border-[#29494D] font-mono-tabular text-xs text-[#F5FAFA] placeholder:text-[#9DBABC]/50 focus:outline-none focus:border-[#68C9CD]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={txBusy}
+                              className="min-h-[44px] px-5 py-3 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs hover:bg-[#BDE9E7] disabled:opacity-60 transition-colors whitespace-nowrap"
+                            >
+                              {txBusy ? 'Submitting...' : 'Submit TX Hash'}
+                            </button>
+                          </div>
+                          {txError && (
+                            <p className="text-xs text-rose-300" role="alert">
+                              {txError}
+                            </p>
+                          )}
+                          {txSuccess && (
+                            <p className="text-xs text-[#68C9CD]" role="status">
+                              {txSuccess}
+                            </p>
+                          )}
+                        </form>
+                      ) : (
+                        <p className="text-xs text-[#BDE9E7]">
+                          Sign in using the banner above first so your payment confirmation ties
+                          to your account.
+                        </p>
+                      )}
+
+                      {paymentClaims.length > 0 && (
+                        <div className="pt-3 border-t border-[#29494D] space-y-2">
+                          <p className="text-xs font-semibold text-[#9DBABC]">
+                            Your Submitted Payment Confirmations
+                          </p>
+                          {paymentClaims.map((c) => (
+                            <div
+                              key={c.id}
+                              className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#08191D] border border-[#29494D] text-xs"
+                            >
+                              <span className="font-mono-tabular text-[#F5FAFA] truncate">
+                                {c.txHash}
+                              </span>
+                              <span
+                                className={`font-mono-tabular uppercase shrink-0 ${
+                                  c.status === 'verified'
+                                    ? 'text-[#68C9CD]'
+                                    : c.status === 'rejected'
+                                    ? 'text-rose-300'
+                                    : 'text-[#BDE9E7]'
+                                }`}
+                              >
+                                {c.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

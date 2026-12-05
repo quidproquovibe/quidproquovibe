@@ -11,6 +11,13 @@ export const SITE_CONFIG = {
     directCommissionUsd: 10,
     directCommissionRatePercent: 20,
   },
+  payment: {
+    asset: 'USDC',
+    network: 'Arbitrum One (ARB20)',
+    networkCode: 'USDC-ARB20',
+    amountUsd: 50,
+    address: '0xf42207da7bc0aa6720d9e21be23ff2c5556afa39',
+  },
   social: {
     websiteUrl:
       typeof window !== 'undefined'

@@ -101,7 +101,9 @@ export const MembershipSection: React.FC<MembershipSectionProps> = ({
                   ${SITE_CONFIG.pricing.priceUsd}
                   <span className="text-base font-medium text-[#9DBABC] ml-1.5">USD</span>
                 </div>
-                <p className="text-xs text-[#9DBABC] mt-1">One-time purchase</p>
+                <p className="text-xs text-[#9DBABC] mt-1">
+                  One-time purchase · USDC (Arbitrum One / ARB20)
+                </p>
               </div>
             </div>
 

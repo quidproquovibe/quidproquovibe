@@ -13,6 +13,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { SITE_CONFIG } from '../config/site';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 export type MemberAccountType = 'affiliate' | 'starter_pending' | 'starter_active';
@@ -72,6 +73,21 @@ export interface InterestLeadDoc {
   pathway: string;
   referredByCode: string;
   status: 'new' | 'contacted' | 'converted';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PaymentClaimDoc {
+  id: string;
+  uid: string;
+  memberName: string;
+  telegramHandle: string;
+  sponsorCode: string;
+  amountUsd: number;
+  network: 'USDC-ARB20';
+  recipientAddress: string;
+  txHash: string;
+  status: 'pending' | 'verified' | 'rejected';
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -414,6 +430,125 @@ export async function adminUpdateLeadStatus(
   try {
     await updateDoc(doc(db, 'interestLeads', leadId), {
       status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// --- USDC-ARB20 Starter Payment Claims ---
+export async function submitStarterPaymentClaim(params: {
+  uid: string;
+  memberName: string;
+  telegramHandle: string;
+  sponsorCode: string;
+  txHash: string;
+}): Promise<PaymentClaimDoc> {
+  const cleanHash = sanitizeString(params.txHash, 120);
+  if (cleanHash.length < 8) {
+    throw new Error('Please paste a valid Arbitrum transaction hash (0x...) or reference.');
+  }
+
+  const claimId = `${params.uid}_${Date.now()}`;
+  const path = `paymentClaims/${claimId}`;
+  const payload = {
+    uid: params.uid,
+    memberName: sanitizeString(params.memberName, 80) || 'Member',
+    telegramHandle: sanitizeString(params.telegramHandle, 64),
+    sponsorCode: normalizeReferralCode(params.sponsorCode),
+    amountUsd: SITE_CONFIG.payment.amountUsd,
+    network: SITE_CONFIG.payment.networkCode,
+    recipientAddress: SITE_CONFIG.payment.address,
+    txHash: cleanHash,
+    status: 'pending' as const,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'paymentClaims', claimId), payload);
+    return { id: claimId, ...payload };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchUserPaymentClaims(uid: string): Promise<PaymentClaimDoc[]> {
+  const path = 'paymentClaims';
+  try {
+    const q = query(collection(db, path), where('uid', '==', uid), limit(10));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<PaymentClaimDoc, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllPaymentClaimsAdmin(): Promise<PaymentClaimDoc[]> {
+  const path = 'paymentClaims';
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<PaymentClaimDoc, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminVerifyPaymentClaim(claim: PaymentClaimDoc): Promise<void> {
+  if (claim.status === 'verified') return;
+
+  const referralSnap = await getDoc(doc(db, 'referrals', claim.uid)).catch(() => null);
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+
+  batch.update(doc(db, 'paymentClaims', claim.id), {
+    status: 'verified',
+    updatedAt: now,
+  });
+
+  batch.update(doc(db, 'members', claim.uid), {
+    accountType: 'starter_active',
+    updatedAt: now,
+  });
+
+  if (referralSnap && referralSnap.exists()) {
+    const referral = referralSnap.data() as ReferralRecord;
+    if (referral.status !== 'verified' && referral.status !== 'refunded') {
+      batch.update(doc(db, 'referrals', claim.uid), {
+        packagePurchased: 'starter_50',
+        commissionUsd: 10,
+        status: 'verified',
+        updatedAt: now,
+      });
+
+      batch.update(doc(db, 'members', referral.sponsorUid), {
+        directSalesCount: increment(1),
+        grossCommissionUsd: increment(10),
+        updatedAt: now,
+      });
+    }
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `paymentClaims/${claim.id}`);
+  }
+}
+
+export async function adminRejectPaymentClaim(claimId: string): Promise<void> {
+  const path = `paymentClaims/${claimId}`;
+  try {
+    await updateDoc(doc(db, 'paymentClaims', claimId), {
+      status: 'rejected',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

@@ -138,6 +138,28 @@ service cloud.firestore {
         && data.addedAt is timestamp;
     }
 
+    function isValidPaymentClaim(data) {
+      return data.keys().hasAll([
+          'uid', 'memberName', 'telegramHandle', 'sponsorCode', 'amountUsd',
+          'network', 'recipientAddress', 'txHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'memberName', 'telegramHandle', 'sponsorCode', 'amountUsd',
+          'network', 'recipientAddress', 'txHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80
+        && data.telegramHandle is string && data.telegramHandle.size() <= 64
+        && data.sponsorCode is string && data.sponsorCode.size() <= 20
+        && data.amountUsd == 50
+        && data.network == 'USDC-ARB20'
+        && data.recipientAddress == '0xf42207da7bc0aa6720d9e21be23ff2c5556afa39'
+        && data.txHash is string && data.txHash.size() >= 8 && data.txHash.size() <= 120
+        && data.status in ['pending', 'verified', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Startup connection check document
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -262,6 +284,30 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(leadId);
+    }
+
+    // USDC-ARB20 Starter Payment Confirmation Claims
+    match /paymentClaims/{claimId} {
+      allow get: if isValidId(claimId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(claimId)
+        && isValidPaymentClaim(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(claimId)
+        && isValidPaymentClaim(incoming())
+        && incoming().uid == existing().uid
+        && incoming().txHash == existing().txHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(claimId);
     }
 
     // Admin Registry
