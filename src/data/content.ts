@@ -55,10 +55,11 @@ export const TRADING_PATHWAYS: TradingPathway[] = [
     audience: 'For independent traders',
     status: 'Available',
     summary:
-      'Maintain complete decision-making authority over your simulated evaluation account while building consistency alongside weekly group coaching.',
+      'Maintain complete decision-making authority over your evaluation account on a 100% on-chain, fully decentralized prop firm while building consistency alongside weekly group coaching.',
     features: [
       '$50 one-time starter package',
       '$5,000 simulated prop trading evaluation',
+      'Redirected to a 100% on-chain, fully decentralized prop firm upon activation',
       'Customer controls their own trading',
       'Weekly one-hour educational group support',
       'Telegram community access',

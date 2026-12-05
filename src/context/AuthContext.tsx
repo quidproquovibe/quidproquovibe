@@ -13,6 +13,10 @@ import {
 import { doc, getDoc } from 'firebase/firestore';
 import { SITE_CONFIG } from '../config/site';
 import {
+  connectAndVerifyEvmWallet,
+  Eip1193Provider,
+} from '../lib/evmWallet';
+import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
@@ -36,15 +40,18 @@ interface AuthContextValue {
   isAdmin: boolean;
   capturedRefCode: string;
   telegramAuthConfigured: boolean;
+  connectedWalletAddress: string;
   setCapturedRefCode: (code: string) => void;
   signInWithGoogle: () => Promise<User | null>;
   signInWithTelegram: (initData: string) => Promise<User | null>;
+  signInWithEvmWallet: (provider?: Eip1193Provider) => Promise<{ user: User; address: string }>;
   signOutUser: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   completeRegistration: (params: {
     displayName: string;
     email?: string;
     telegramHandle: string;
+    walletAddress?: string;
     accountType: 'affiliate' | 'starter_pending';
     pathway: MemberPathway;
     sponsorCodeOverride?: string;
@@ -62,8 +69,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [memberProfile, setMemberProfile] = useState<MemberProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [pendingWalletAddress, setPendingWalletAddress] = useState('');
 
   const telegramAuthConfigured = Boolean(SITE_CONFIG.integrations.telegramAuthEndpoint);
+  const connectedWalletAddress = memberProfile?.walletAddress || pendingWalletAddress;
 
   const [capturedRefCode, setCapturedRefCodeState] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
@@ -251,9 +260,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [setCapturedRefCode]
   );
 
+  const signInWithEvmWallet = useCallback(
+    async (provider?: Eip1193Provider) => {
+      const { address, shortAddress } = await connectAndVerifyEvmWallet(provider);
+      setPendingWalletAddress(address);
+
+      let activeUser = auth.currentUser;
+      if (!activeUser) {
+        try {
+          const cred = await signInAnonymously(auth);
+          activeUser = cred.user;
+          if (!activeUser.displayName && shortAddress) {
+            await updateProfile(activeUser, { displayName: shortAddress }).catch(() => {});
+          }
+        } catch (firebaseErr) {
+          const msg =
+            firebaseErr instanceof Error ? firebaseErr.message : String(firebaseErr);
+          if (
+            msg.includes('operation-not-allowed') ||
+            msg.includes('admin-restricted-operation')
+          ) {
+            throw new Error(
+              'Enable Anonymous sign-in in Firebase Console -> Authentication -> Sign-in method -> Anonymous.'
+            );
+          }
+          throw firebaseErr;
+        }
+      } else {
+        const existingProfile = await fetchMemberProfile(activeUser.uid).catch(() => null);
+        if (existingProfile) {
+          await updateMemberFields(activeUser.uid, { walletAddress: address });
+          setMemberProfile({ ...existingProfile, walletAddress: address });
+        }
+      }
+
+      return { user: activeUser, address };
+    },
+    []
+  );
+
   const signOutUser = async () => {
     await signOut(auth);
     setMemberProfile(null);
+    setPendingWalletAddress('');
     setIsAdmin(false);
   };
 
@@ -265,6 +314,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     displayName: string;
     email?: string;
     telegramHandle: string;
+    walletAddress?: string;
     accountType: 'affiliate' | 'starter_pending';
     pathway: MemberPathway;
     sponsorCodeOverride?: string;
@@ -272,16 +322,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const current = auth.currentUser;
     if (!current) return null;
 
+    const resolvedWallet = (params.walletAddress || pendingWalletAddress || '').trim();
     const existing = await fetchMemberProfile(current.uid);
     if (existing) {
+      if (resolvedWallet && existing.walletAddress !== resolvedWallet) {
+        await updateMemberFields(current.uid, { walletAddress: resolvedWallet });
+        const updated = { ...existing, walletAddress: resolvedWallet };
+        setMemberProfile(updated);
+        return updated;
+      }
       setMemberProfile(existing);
       return existing;
     }
 
+    const fallbackEmail = resolvedWallet
+      ? `${resolvedWallet.toLowerCase()}@wallet.quidproquo.local`
+      : `${current.uid}@telegram.quidproquo.local`;
+
     const resolvedEmail = (
       params.email?.trim() ||
       current.email ||
-      `${current.uid}@telegram.quidproquo.local`
+      fallbackEmail
     ).slice(0, 120);
 
     const created = await createMemberAccount({
@@ -289,6 +350,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       displayName: params.displayName || current.displayName || 'quidproquo. Member',
       email: resolvedEmail,
       telegramHandle: params.telegramHandle,
+      walletAddress: resolvedWallet,
       accountType: params.accountType,
       pathway: params.pathway,
       referredByCodeRaw: params.sponsorCodeOverride ?? capturedRefCode,
@@ -319,9 +381,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin,
         capturedRefCode,
         telegramAuthConfigured,
+        connectedWalletAddress,
         setCapturedRefCode,
         signInWithGoogle,
         signInWithTelegram,
+        signInWithEvmWallet,
         signOutUser,
         refreshProfile,
         completeRegistration,

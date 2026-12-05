@@ -55,6 +55,12 @@
           "minLength": 0,
           "maxLength": 64
         },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
         "accountType": {
           "type": "string",
           "enum": ["affiliate", "starter_pending", "starter_active"]

@@ -31,6 +31,7 @@ export interface MemberProfile {
   displayName: string;
   email: string;
   telegramHandle: string;
+  walletAddress?: string;
   accountType: MemberAccountType;
   pathway: MemberPathway;
   referralCode: string;
@@ -102,6 +103,12 @@ export function normalizeReferralCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
 }
 
+export function normalizeWalletAddress(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  return /^0x[a-fA-F0-9]{40}$/.test(trimmed) ? trimmed : '';
+}
+
 export function isValidReferralCodeFormat(code: string): boolean {
   return REFERRAL_CODE_REGEX.test(code);
 }
@@ -142,6 +149,7 @@ export async function createMemberAccount(params: {
   displayName: string;
   email: string;
   telegramHandle: string;
+  walletAddress?: string;
   accountType: 'affiliate' | 'starter_pending';
   pathway: MemberPathway;
   referredByCodeRaw: string;
@@ -149,6 +157,7 @@ export async function createMemberAccount(params: {
   const safeName = sanitizeString(params.displayName, 80) || 'Member';
   const safeEmail = sanitizeString(params.email, 120);
   const safeTelegram = sanitizeString(params.telegramHandle, 64);
+  const safeWallet = normalizeWalletAddress(params.walletAddress);
 
   // Pick a guaranteed unused referral code
   let uniqueCode = generateCandidateCode(params.uid);
@@ -186,6 +195,7 @@ export async function createMemberAccount(params: {
     displayName: safeName,
     email: safeEmail,
     telegramHandle: safeTelegram,
+    ...(safeWallet ? { walletAddress: safeWallet } : {}),
     accountType: params.accountType,
     pathway: params.pathway,
     referralCode: uniqueCode,
@@ -230,7 +240,12 @@ export async function updateMemberFields(
   fields: Partial<
     Pick<
       MemberProfile,
-      'displayName' | 'telegramHandle' | 'pathway' | 'completedQuestIds' | 'xp'
+      | 'displayName'
+      | 'telegramHandle'
+      | 'walletAddress'
+      | 'pathway'
+      | 'completedQuestIds'
+      | 'xp'
     >
   >
 ): Promise<void> {
@@ -244,6 +259,9 @@ export async function updateMemberFields(
   }
   if (typeof fields.telegramHandle === 'string') {
     cleanPayload.telegramHandle = sanitizeString(fields.telegramHandle, 64);
+  }
+  if (typeof fields.walletAddress === 'string') {
+    cleanPayload.walletAddress = normalizeWalletAddress(fields.walletAddress);
   }
   if (fields.pathway) {
     cleanPayload.pathway = fields.pathway;

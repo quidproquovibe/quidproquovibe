@@ -18,6 +18,13 @@ export const SITE_CONFIG = {
     amountUsd: 50,
     address: '0xf42207da7bc0aa6720d9e21be23ff2c5556afa39',
   },
+  selfTradeProvider: {
+    name: 'Iceberg',
+    referralUrl:
+      import.meta.env.VITE_ICEBERG_REFERRAL_URL ||
+      'https://app.iceberg.cash/ICEBERGPH',
+    description: '100% on-chain, fully decentralized prop firm',
+  },
   social: {
     websiteUrl:
       typeof window !== 'undefined'

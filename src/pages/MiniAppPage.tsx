@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { SITE_CONFIG } from '../config/site';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +29,12 @@ import { LEADERSHIP_RANKS, NETWORK_LEVELS } from '../data/content';
 import { EARNING_SCENARIOS, QUEST_ITEMS, QuestCategory } from '../data/quests';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useTelegramWebApp } from '../hooks/useTelegramWebApp';
+import {
+  discoverEvmWallets,
+  Eip1193Provider,
+  EvmWalletOption,
+  formatShortWallet,
+} from '../lib/evmWallet';
 import {
   fetchSponsorReferrals,
   fetchUserPaymentClaims,
@@ -67,8 +74,10 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     isAdmin,
     capturedRefCode,
     telegramAuthConfigured,
+    connectedWalletAddress,
     signInWithGoogle,
     signInWithTelegram,
+    signInWithEvmWallet,
     signOutUser,
     completeRegistration,
     saveQuestsProgress,
@@ -80,7 +89,10 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
   const [localQuests, setLocalQuests] = useState<string[]>([]);
   const [sponsorReferrals, setSponsorReferrals] = useState<ReferralRecord[]>([]);
   const [registerBusy, setRegisterBusy] = useState(false);
+  const [walletBusy, setWalletBusy] = useState(false);
+  const [walletOptions, setWalletOptions] = useState<EvmWalletOption[]>([]);
   const [registerError, setRegisterError] = useState('');
+  const [walletStatusNote, setWalletStatusNote] = useState('');
   const [telegramInput, setTelegramInput] = useState('');
   const [sponsorInput, setSponsorInput] = useState(capturedRefCode || '');
   const [autoAuthTried, setAutoAuthTried] = useState(false);
@@ -273,6 +285,47 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     }
   };
 
+  const handleEvmWalletConnect = async (selectedProvider?: Eip1193Provider) => {
+    setRegisterError('');
+    setWalletStatusNote('');
+    setWalletBusy(true);
+    try {
+      let provider = selectedProvider;
+      if (!provider) {
+        const detected = await discoverEvmWallets();
+        if (detected.length > 1) {
+          setWalletOptions(detected);
+          setWalletBusy(false);
+          return;
+        }
+        provider = detected[0]?.provider;
+      }
+
+      setWalletOptions([]);
+      const { user: walletUser, address } = await signInWithEvmWallet(provider);
+
+      if (!memberProfile) {
+        await completeRegistration({
+          displayName: walletUser.displayName || formatShortWallet(address) || 'Wallet Member',
+          telegramHandle:
+            telegramInput.trim() || (tgUser?.username ? `@${tgUser.username}` : ''),
+          walletAddress: address,
+          accountType: 'affiliate',
+          pathway: 'self-trade',
+          sponsorCodeOverride: sponsorInput || capturedRefCode,
+        });
+      } else {
+        setWalletStatusNote(`Verified EVM wallet ${formatShortWallet(address)} linked.`);
+      }
+    } catch (err) {
+      setRegisterError(
+        err instanceof Error ? err.message : 'Unable to connect EVM wallet.'
+      );
+    } finally {
+      setWalletBusy(false);
+    }
+  };
+
   const toggleQuest = async (id: string) => {
     const nextIds = activeQuestList.includes(id)
       ? activeQuestList.filter((item) => item !== id)
@@ -449,7 +502,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <input
                   type="text"
                   maxLength={64}
@@ -469,7 +522,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                 <button
                   type="button"
                   onClick={handleQuickAffiliateSetup}
-                  disabled={registerBusy}
+                  disabled={registerBusy || walletBusy}
                   className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs hover:bg-[#BDE9E7] disabled:opacity-60 transition-colors"
                 >
                   {registerBusy
@@ -480,7 +533,38 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                     ? 'Continue with Telegram'
                     : 'Sign In & Register Free'}
                 </button>
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={() => handleEvmWalletConnect()}
+                    disabled={registerBusy || walletBusy}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#68C9CD]/70 bg-[#08191D] text-[#F5FAFA] font-semibold text-xs inline-flex items-center justify-center gap-2 hover:border-[#68C9CD] disabled:opacity-60 transition-colors"
+                  >
+                    <Wallet className="w-4 h-4 text-[#68C9CD]" />
+                    <span>{walletBusy ? 'Signing...' : 'EVM Wallet Login'}</span>
+                  </button>
+                )}
               </div>
+              {walletOptions.length > 1 && (
+                <div className="pt-1 space-y-2">
+                  <p className="text-[11px] font-medium text-[#BDE9E7]">
+                    Select your EVM wallet to sign in:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {walletOptions.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleEvmWalletConnect(opt.provider)}
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-xs text-[#F5FAFA]"
+                      >
+                        <Wallet className="w-3.5 h-3.5 text-[#68C9CD]" />
+                        <span>{opt.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {isTelegramEnv && !user && !telegramAuthConfigured && typeof window !== 'undefined' && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-[#9DBABC]">
                   <span>
@@ -515,21 +599,46 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
             >
               {activeTab === 'home' && (
                 <>
-                  <div className="rounded-2xl p-6 sm:p-8 bg-[#102B30]/80 border border-[#29494D]">
-                    <p className="text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#68C9CD] mb-2">
-                      {memberProfile
-                        ? `${memberProfile.displayName} · ${memberProfile.referralCode}`
-                        : tgUser?.first_name
-                        ? `Welcome, ${tgUser.first_name}`
-                        : 'Member Overview'}
-                    </p>
-                    <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F5FAFA] mb-2">
-                      quidproquo. Ecosystem Dashboard
-                    </h1>
-                    <p className="text-sm text-[#9DBABC] leading-relaxed">
-                      All displayed simulated evaluation figures are non-withdrawable
-                      trading metrics, not deposited customer capital.
-                    </p>
+                  <div className="rounded-2xl p-6 sm:p-8 bg-[#102B30]/80 border border-[#29494D] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#68C9CD] mb-2">
+                        {memberProfile
+                          ? `${memberProfile.displayName} · ${memberProfile.referralCode}`
+                          : tgUser?.first_name
+                          ? `Welcome, ${tgUser.first_name}`
+                          : 'Member Overview'}
+                      </p>
+                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F5FAFA] mb-2">
+                        quidproquo. Ecosystem Dashboard
+                      </h1>
+                      <p className="text-sm text-[#9DBABC] leading-relaxed">
+                        All displayed simulated evaluation figures are non-withdrawable
+                        trading metrics, not deposited customer capital.
+                      </p>
+                      {walletStatusNote && (
+                        <p className="text-xs text-[#68C9CD] mt-2">{walletStatusNote}</p>
+                      )}
+                    </div>
+                    {memberProfile && (
+                      <div className="shrink-0">
+                        {connectedWalletAddress ? (
+                          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#08191D] border border-[#68C9CD]/50 text-xs font-mono-tabular text-[#BDE9E7]">
+                            <Wallet className="w-3.5 h-3.5 text-[#68C9CD]" />
+                            <span>{formatShortWallet(connectedWalletAddress)}</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={walletBusy}
+                            onClick={() => handleEvmWalletConnect()}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-xs font-semibold text-[#BDE9E7] transition-colors whitespace-nowrap"
+                          >
+                            <Wallet className="w-3.5 h-3.5 text-[#68C9CD]" />
+                            <span>{walletBusy ? 'Connecting...' : 'Link EVM Wallet'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -608,6 +717,45 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                     </button>
                   </div>
 
+                  {memberProfile && isStarterActive && (
+                    <div className="rounded-2xl p-6 bg-[#102B30]/85 border border-[#68C9CD] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD]">
+                          SELF-TRADE ACTIVE · 100% ON-CHAIN DECENTRALIZED PROP FIRM
+                        </p>
+                        <h2 className="font-display text-lg font-bold text-[#F5FAFA]">
+                          Register &amp; Trade on Iceberg
+                        </h2>
+                        <p className="text-xs text-[#9DBABC] leading-relaxed max-w-2xl">
+                          You will be redirected to{' '}
+                          <strong className="text-[#F5FAFA]">iceberg.cash</strong> — a
+                          100% on-chain, fully decentralized prop firm — using our official
+                          registration link so your evaluation account stays linked.
+                        </p>
+                      </div>
+                      {isTelegramEnv ? (
+                        <button
+                          type="button"
+                          onClick={() => openExternalUrl(SITE_CONFIG.selfTradeProvider.referralUrl)}
+                          className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs hover:bg-[#BDE9E7] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>Launch Iceberg</span>
+                          <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <a
+                          href={SITE_CONFIG.selfTradeProvider.referralUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs hover:bg-[#BDE9E7] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>Launch Iceberg</span>
+                          <ArrowUpRight className="w-4 h-4" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+
                   {memberProfile && !isStarterActive && (
                     <div className="rounded-2xl p-6 bg-[#102B30]/75 border border-[#68C9CD]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
@@ -619,8 +767,8 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                         </h2>
                         <p className="text-xs text-[#9DBABC] mt-1">
                           {paymentClaims.some((c) => c.status === 'pending')
-                            ? 'Your Arbitrum USDC transaction is pending admin verification.'
-                            : 'Send 50 USDC on Arbitrum One (ARB20) and submit your TX hash to activate.'}
+                            ? 'Your Arbitrum USDC transaction is pending admin verification to unlock your Iceberg redirect.'
+                            : 'Send 50 USDC on Arbitrum One (ARB20) and submit your TX hash to unlock your Iceberg Self-Trade redirect.'}
                         </p>
                       </div>
                       <button
@@ -751,6 +899,76 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Self-Trade Iceberg Redirect Card */}
+                  {selectedPathway === 'self-trade' && (
+                    <div
+                      className={`rounded-2xl p-6 sm:p-8 border space-y-4 ${
+                        isStarterActive
+                          ? 'bg-[#102B30]/85 border-[#68C9CD]'
+                          : 'bg-[#102B30]/60 border-[#29494D]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD] mb-1">
+                            SELF-TRADE EXECUTION PARTNER
+                          </p>
+                          <h2 className="font-display text-xl font-bold text-[#F5FAFA]">
+                            {isStarterActive
+                              ? 'Trade on Iceberg (100% On-Chain Prop Firm)'
+                              : 'Iceberg Self-Trade Terminal Access'}
+                          </h2>
+                        </div>
+                        <span className="font-mono-tabular text-xs text-[#BDE9E7]">
+                          {isStarterActive ? 'Unlocked' : 'Requires Starter Verification'}
+                        </span>
+                      </div>
+
+                      <p className="text-xs sm:text-sm text-[#9DBABC] leading-relaxed">
+                        Self-Trade members are redirected to{' '}
+                        <strong className="text-[#F5FAFA]">iceberg.cash</strong>, a{' '}
+                        <strong className="text-[#F5FAFA]">
+                          100% on-chain, fully decentralized prop firm
+                        </strong>
+                        . Make sure you register using our official referral link below so
+                        your trading account is properly linked.
+                      </p>
+
+                      {isStarterActive ? (
+                        isTelegramEnv ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openExternalUrl(SITE_CONFIG.selfTradeProvider.referralUrl)
+                            }
+                            className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-sm hover:bg-[#BDE9E7] transition-colors"
+                          >
+                            <span>Continue to iceberg.cash</span>
+                            <ArrowUpRight className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <a
+                            href={SITE_CONFIG.selfTradeProvider.referralUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-sm hover:bg-[#BDE9E7] transition-colors"
+                          >
+                            <span>Continue to iceberg.cash</span>
+                            <ArrowUpRight className="w-4 h-4" />
+                          </a>
+                        )
+                      ) : (
+                        <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#08191D] border border-[#29494D] text-xs text-[#9DBABC]">
+                          <Lock className="w-4 h-4 text-[#68C9CD] shrink-0" />
+                          <span>
+                            Complete &amp; verify your 50 USDC-ARB20 Starter activation below
+                            to unlock your Iceberg registration link.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Starter USDC-ARB20 Activation Card */}
                   {!isStarterActive && (

@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatShortWallet } from '../lib/evmWallet';
 import {
   adminMarkReferralRefunded,
   adminRejectPaymentClaim,
@@ -613,6 +614,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                           <div className="text-xs text-[#9DBABC]">
                             {m.email}
                             {m.telegramHandle ? ` · ${m.telegramHandle}` : ''}
+                            {m.walletAddress ? ` · ${formatShortWallet(m.walletAddress)}` : ''}
                           </div>
                         </td>
                         <td className="py-4 px-5 font-mono-tabular text-xs text-[#68C9CD]">

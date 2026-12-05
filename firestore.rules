@@ -64,7 +64,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'displayName', 'email', 'telegramHandle', 'accountType', 'pathway',
+          'uid', 'displayName', 'email', 'telegramHandle', 'walletAddress', 'accountType', 'pathway',
           'referralCode', 'referredByCode', 'referredByUid', 'rank',
           'completedQuestIds', 'xp', 'directSalesCount', 'grossCommissionUsd',
           'createdAt', 'updatedAt'
@@ -73,6 +73,7 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
         && data.telegramHandle is string && data.telegramHandle.size() <= 64
+        && (!('walletAddress' in data) || (data.walletAddress is string && data.walletAddress.size() <= 42 && (data.walletAddress == '' || data.walletAddress.matches('^0x[a-fA-F0-9]{40}$'))))
         && data.accountType in ['affiliate', 'starter_pending', 'starter_active']
         && data.pathway in ['self-trade', 'managed-interest']
         && data.referralCode is string && data.referralCode.size() >= 5 && data.referralCode.size() <= 20
@@ -222,7 +223,7 @@ service cloud.firestore {
           (
             isOwner(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'telegramHandle', 'pathway', 'completedQuestIds', 'xp', 'updatedAt'
+              'displayName', 'telegramHandle', 'walletAddress', 'pathway', 'completedQuestIds', 'xp', 'updatedAt'
             ])
           )
         );

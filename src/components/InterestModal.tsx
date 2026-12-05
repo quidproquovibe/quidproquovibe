@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, CheckCircle2, Copy, Send, X } from 'lucide-react';
+import { ArrowUpRight, Check, CheckCircle2, Copy, Send, Wallet, X } from 'lucide-react';
 import { SITE_CONFIG } from '../config/site';
 import { useAuth } from '../context/AuthContext';
 import { useTelegramWebApp } from '../hooks/useTelegramWebApp';
+import { formatShortWallet } from '../lib/evmWallet';
 import {
   MemberPathway,
   normalizeReferralCode,
@@ -26,11 +27,13 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     user,
     memberProfile,
     capturedRefCode,
+    connectedWalletAddress,
     signInWithGoogle,
     signInWithTelegram,
+    signInWithEvmWallet,
     completeRegistration,
   } = useAuth();
-  const { isTelegramEnv, tgUser, initData } = useTelegramWebApp();
+  const { isTelegramEnv, tgUser, initData, openExternalUrl } = useTelegramWebApp();
 
   const [name, setName] = useState('');
   const [telegramHandle, setTelegramHandle] = useState('');
@@ -94,6 +97,57 @@ export const InterestModal: React.FC<InterestModalProps> = ({
     }
   }, [tgUser, telegramHandle]);
 
+  const finalizeProfileAfterAuth = async (params: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    walletAddress?: string;
+  }) => {
+    const finalName =
+      name.trim() ||
+      params.displayName ||
+      [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ') ||
+      (params.walletAddress ? formatShortWallet(params.walletAddress) : '') ||
+      'Member';
+    const resolvedEmail =
+      params.email ||
+      (params.walletAddress
+        ? `${params.walletAddress.toLowerCase()}@wallet.quidproquo.local`
+        : `${params.uid}@telegram.quidproquo.local`);
+    const cleanSponsor = normalizeReferralCode(sponsorCode);
+
+    await completeRegistration({
+      displayName: finalName,
+      email: resolvedEmail,
+      telegramHandle: telegramHandle.trim(),
+      walletAddress: params.walletAddress,
+      accountType,
+      pathway,
+      sponsorCodeOverride: cleanSponsor,
+    });
+
+    await submitInterestLead({
+      uid: params.uid,
+      name: finalName,
+      email: resolvedEmail,
+      telegramHandle: telegramHandle.trim(),
+      pathway: `${accountType === 'affiliate' ? 'Free Affiliate' : 'Starter ($50 · USDC-ARB20)'} · ${pathway}`,
+      referredByCode: cleanSponsor,
+    });
+
+    if (accountType === 'starter_pending' && txHashInput.trim().length >= 8) {
+      await submitStarterPaymentClaim({
+        uid: params.uid,
+        memberName: finalName,
+        telegramHandle: telegramHandle.trim(),
+        sponsorCode: cleanSponsor,
+        txHash: txHashInput.trim(),
+      });
+    }
+
+    setSubmitted(true);
+  };
+
   const handleRegisterWithGoogle = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -114,49 +168,40 @@ export const InterestModal: React.FC<InterestModalProps> = ({
         return;
       }
 
-      const finalName =
-        name.trim() ||
-        currentUser.displayName ||
-        [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ') ||
-        'Member';
-      const resolvedEmail =
-        currentUser.email || `${currentUser.uid}@telegram.quidproquo.local`;
-      const cleanSponsor = normalizeReferralCode(sponsorCode);
-
-      await completeRegistration({
-        displayName: finalName,
-        email: resolvedEmail,
-        telegramHandle: telegramHandle.trim(),
-        accountType,
-        pathway,
-        sponsorCodeOverride: cleanSponsor,
-      });
-
-      await submitInterestLead({
+      await finalizeProfileAfterAuth({
         uid: currentUser.uid,
-        name: finalName,
-        email: resolvedEmail,
-        telegramHandle: telegramHandle.trim(),
-        pathway: `${accountType === 'affiliate' ? 'Free Affiliate' : 'Starter ($50 · USDC-ARB20)'} · ${pathway}`,
-        referredByCode: cleanSponsor,
+        displayName: currentUser.displayName,
+        email: currentUser.email,
+        walletAddress: connectedWalletAddress,
       });
-
-      if (accountType === 'starter_pending' && txHashInput.trim().length >= 8) {
-        await submitStarterPaymentClaim({
-          uid: currentUser.uid,
-          memberName: finalName,
-          telegramHandle: telegramHandle.trim(),
-          sponsorCode: cleanSponsor,
-          txHash: txHashInput.trim(),
-        });
-      }
-
-      setSubmitted(true);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : 'Could not complete registration. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegisterWithWallet = async () => {
+    setError('');
+    setSubmitting(true);
+
+    try {
+      const { user: walletUser, address } = await signInWithEvmWallet();
+      await finalizeProfileAfterAuth({
+        uid: walletUser.uid,
+        displayName: walletUser.displayName,
+        email: walletUser.email,
+        walletAddress: address,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not connect EVM wallet. Please try again.'
       );
     } finally {
       setSubmitting(false);
@@ -281,7 +326,39 @@ export const InterestModal: React.FC<InterestModalProps> = ({
                   </div>
                 )}
 
-                {memberProfile?.accountType !== 'starter_active' && (
+                {memberProfile?.accountType === 'starter_active' ? (
+                  <div className="p-4 rounded-2xl bg-[#102B30]/75 border border-[#68C9CD]/50 space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD]">
+                      Self-Trade Unlocked · 100% On-Chain Decentralized Prop Firm
+                    </p>
+                    <p className="text-xs text-[#9DBABC] leading-relaxed">
+                      Your Starter account is active. You will be redirected to{' '}
+                      <strong className="text-[#F5FAFA]">iceberg.cash</strong> — a 100%
+                      on-chain, fully decentralized prop firm — using our official
+                      registration link.
+                    </p>
+                    {isTelegramEnv ? (
+                      <button
+                        type="button"
+                        onClick={() => openExternalUrl(SITE_CONFIG.selfTradeProvider.referralUrl)}
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs inline-flex items-center justify-center gap-2 hover:bg-[#BDE9E7] transition-colors"
+                      >
+                        <span>Trade on Iceberg (100% On-Chain)</span>
+                        <ArrowUpRight className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <a
+                        href={SITE_CONFIG.selfTradeProvider.referralUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs inline-flex items-center justify-center gap-2 hover:bg-[#BDE9E7] transition-colors"
+                      >
+                        <span>Trade on Iceberg (100% On-Chain)</span>
+                        <ArrowUpRight className="w-4 h-4" />
+                      </a>
+                    )}
+                  </div>
+                ) : (
                   <div className="p-4 rounded-2xl bg-[#102B30]/70 border border-[#29494D] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD]">
@@ -314,8 +391,10 @@ export const InterestModal: React.FC<InterestModalProps> = ({
                       </button>
                     </div>
                     <p className="text-[11px] text-[#9DBABC]">
-                      Send strictly on {SITE_CONFIG.payment.network}. You can submit your TX
-                      hash anytime inside /app.
+                      Send strictly on {SITE_CONFIG.payment.network}. Once verified, /app
+                      unlocks your redirect to{' '}
+                      <strong className="text-[#F5FAFA]">iceberg.cash</strong> (a 100%
+                      on-chain, fully decentralized prop firm).
                     </p>
                   </div>
                 )}
@@ -502,28 +581,41 @@ export const InterestModal: React.FC<InterestModalProps> = ({
 
                 <p className="text-xs text-[#9DBABC] leading-relaxed">
                   {isTelegramEnv
-                    ? 'Verify with Telegram to record your registration and receive your unique trackable referral link immediately.'
-                    : 'Sign in with Google to verify your identity, record your registration, and receive your unique trackable referral link immediately.'}
+                    ? 'Verify with Telegram or connect an EVM wallet to record your registration and receive your unique trackable referral link.'
+                    : 'Sign in with Google or an EVM wallet to verify your identity, record your registration, and receive your unique referral link.'}
                 </p>
 
-                <div className="pt-2 flex flex-col sm:flex-row gap-3">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="flex-1 min-h-[46px] px-5 py-3 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-sm hover:bg-[#BDE9E7] disabled:opacity-60 transition-colors"
-                  >
-                    {submitting
-                      ? 'Saving...'
-                      : user
-                      ? 'Complete Registration'
-                      : isTelegramEnv
-                      ? 'Continue with Telegram'
-                      : 'Continue with Google'}
-                  </button>
+                <div className="pt-2 flex flex-col gap-2.5">
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex-1 min-h-[46px] px-5 py-3 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-sm hover:bg-[#BDE9E7] disabled:opacity-60 transition-colors"
+                    >
+                      {submitting
+                        ? 'Saving...'
+                        : user
+                        ? 'Complete Registration'
+                        : isTelegramEnv
+                        ? 'Continue with Telegram'
+                        : 'Continue with Google'}
+                    </button>
+                    {!user && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleRegisterWithWallet}
+                        className="flex-1 min-h-[46px] px-4 py-3 rounded-xl border border-[#68C9CD]/60 bg-[#102B30] text-[#F5FAFA] font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-[#68C9CD] disabled:opacity-60 transition-colors"
+                      >
+                        <Wallet className="w-4 h-4 text-[#68C9CD]" />
+                        <span>EVM Wallet</span>
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="min-h-[46px] px-5 py-3 rounded-xl border border-[#29494D] text-sm text-[#9DBABC] hover:text-[#F5FAFA] transition-colors"
+                    className="min-h-[42px] px-5 py-2 rounded-xl border border-[#29494D] text-xs text-[#9DBABC] hover:text-[#F5FAFA] transition-colors"
                   >
                     Cancel
                   </button>
