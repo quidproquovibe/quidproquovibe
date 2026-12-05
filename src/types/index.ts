@@ -1,10 +1,11 @@
 export type AppRoute = '/' | '/app' | string;
 
-export type PathwayId = 'self-trade' | 'managed-trading';
+export type PathwayId = 'self-trade' | 'managed-trading' | 'vip';
 
 export type MiniAppTab =
   | 'home'
   | 'trading'
+  | 'vip'
   | 'partners'
   | 'quests'
   | 'leadership'
@@ -28,7 +29,7 @@ export interface TradingPathway {
   id: PathwayId;
   title: string;
   audience: string;
-  status: 'Available' | 'Coming Soon';
+  status: 'Available' | 'Coming Soon' | 'Invite / Application Only';
   statusNote?: string;
   summary: string;
   features: string[];

@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  Check,
   CheckCircle2,
+  Copy,
   RefreshCw,
   Search,
   ShieldCheck,
   Users,
   XCircle,
 } from 'lucide-react';
+import { AdminVipTab } from '../components/AdminVipTab';
 import { useAuth } from '../context/AuthContext';
 import { formatShortWallet } from '../lib/evmWallet';
 import {
@@ -16,18 +19,29 @@ import {
   adminRejectPaymentClaim,
   adminUpdateLeadStatus,
   adminUpdateMemberAccount,
+  adminUpdateWithdrawalStatus,
   adminVerifyPaymentClaim,
   adminVerifyStarterSale,
   fetchAllLeadsAdmin,
   fetchAllMembersAdmin,
   fetchAllPaymentClaimsAdmin,
   fetchAllReferralsAdmin,
+  fetchAllVipAccountsAdmin,
+  fetchAllVipApplicationsAdmin,
+  fetchAllVipPayoutsAdmin,
+  fetchAllWithdrawalRequestsAdmin,
+  fetchVipBriefings,
   InterestLeadDoc,
   MemberAccountType,
   MemberProfile,
   MemberRank,
   PaymentClaimDoc,
   ReferralRecord,
+  VipAccountDoc,
+  VipApplicationDoc,
+  VipBriefingDoc,
+  VipPayoutRequestDoc,
+  WithdrawalRequestDoc,
 } from '../services/firestoreService';
 
 interface AdminConsolePageProps {
@@ -35,7 +49,7 @@ interface AdminConsolePageProps {
   onGoApp: () => void;
 }
 
-type AdminTab = 'payments' | 'referrals' | 'members' | 'leads';
+type AdminTab = 'payments' | 'withdrawals' | 'vip' | 'referrals' | 'members' | 'leads';
 
 const RANKS: MemberRank[] = [
   'Associate',
@@ -56,6 +70,13 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [leads, setLeads] = useState<InterestLeadDoc[]>([]);
   const [paymentClaims, setPaymentClaims] = useState<PaymentClaimDoc[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRequestDoc[]>([]);
+  const [vipApps, setVipApps] = useState<VipApplicationDoc[]>([]);
+  const [vipAccounts, setVipAccounts] = useState<VipAccountDoc[]>([]);
+  const [vipPayouts, setVipPayouts] = useState<VipPayoutRequestDoc[]>([]);
+  const [vipBriefings, setVipBriefings] = useState<VipBriefingDoc[]>([]);
+  const [payoutTxInputs, setPayoutTxInputs] = useState<Record<string, string>>({});
+  const [copiedWalletId, setCopiedWalletId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -66,16 +87,26 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [m, r, l, p] = await Promise.all([
+      const [m, r, l, p, w, va, vacc, vp, vb] = await Promise.all([
         fetchAllMembersAdmin(),
         fetchAllReferralsAdmin(),
         fetchAllLeadsAdmin(),
         fetchAllPaymentClaimsAdmin(),
+        fetchAllWithdrawalRequestsAdmin(),
+        fetchAllVipApplicationsAdmin(),
+        fetchAllVipAccountsAdmin(),
+        fetchAllVipPayoutsAdmin(),
+        fetchVipBriefings(),
       ]);
       setMembers(m);
       setReferrals(r);
       setLeads(l);
       setPaymentClaims(p);
+      setWithdrawals(w);
+      setVipApps(va);
+      setVipAccounts(vacc);
+      setVipPayouts(vp);
+      setVipBriefings(vb);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to load admin records.'
@@ -201,6 +232,39 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
       p.sponsorCode.toLowerCase().includes(normalizedQuery) ||
       p.status.toLowerCase().includes(normalizedQuery)
   );
+
+  const filteredWithdrawals = withdrawals.filter(
+    (w) =>
+      !normalizedQuery ||
+      w.memberName.toLowerCase().includes(normalizedQuery) ||
+      w.walletAddress.toLowerCase().includes(normalizedQuery) ||
+      w.status.toLowerCase().includes(normalizedQuery)
+  );
+
+  const handleWithdrawalUpdate = async (
+    requestId: string,
+    status: 'approved' | 'paid' | 'rejected'
+  ) => {
+    setActionBusyId(requestId);
+    try {
+      await adminUpdateWithdrawalStatus(
+        requestId,
+        status,
+        payoutTxInputs[requestId] || ''
+      );
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Withdrawal update failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleCopyWithdrawWallet = (id: string, addr: string) => {
+    navigator.clipboard?.writeText(addr).catch(() => {});
+    setCopiedWalletId(id);
+    window.setTimeout(() => setCopiedWalletId(null), 1800);
+  };
 
   const handleVerifyPayment = async (claim: PaymentClaimDoc) => {
     setActionBusyId(claim.id);
@@ -363,6 +427,8 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
             {(
               [
                 { id: 'payments', label: `USDC Payments (${paymentClaims.length})` },
+                { id: 'withdrawals', label: `Withdrawals (${withdrawals.length})` },
+                { id: 'vip', label: `VIP Reserve (${vipApps.length}/${vipAccounts.length})` },
                 { id: 'referrals', label: `Referrals (${referrals.length})` },
                 { id: 'members', label: `Members & Affiliates (${members.length})` },
                 { id: 'leads', label: `Interest Leads (${leads.length})` },
@@ -374,7 +440,11 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                 onClick={() => setActiveTab(t.id)}
                 className={`px-4 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold transition-colors ${
                   activeTab === t.id
-                    ? 'bg-[#68C9CD] text-[#08191D]'
+                    ? t.id === 'vip'
+                      ? 'bg-[#E6C67A] text-[#081316]'
+                      : 'bg-[#68C9CD] text-[#08191D]'
+                    : t.id === 'vip'
+                    ? 'bg-[#071215] border border-[#E6C67A]/40 text-[#E6C67A] hover:border-[#E6C67A]'
                     : 'bg-[#102B30]/70 border border-[#29494D] text-[#9DBABC] hover:text-[#F5FAFA]'
                 }`}
               >
@@ -499,6 +569,146 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {activeTab === 'withdrawals' && (
+          <div className="rounded-2xl border border-[#29494D] bg-[#102B30]/55 overflow-hidden">
+            {filteredWithdrawals.length === 0 ? (
+              <div className="p-12 text-center text-sm text-[#9DBABC]">
+                No commission withdrawal requests submitted yet. Partners with at least $10
+                available balance can request USDC-ARB20 payouts from /app.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-[#08191D] border-b border-[#29494D] text-xs text-[#9DBABC] uppercase">
+                    <tr>
+                      <th className="py-3.5 px-5">Partner</th>
+                      <th className="py-3.5 px-5">Amount</th>
+                      <th className="py-3.5 px-5">USDC-ARB20 Wallet</th>
+                      <th className="py-3.5 px-5">Status</th>
+                      <th className="py-3.5 px-5 text-right">Payout Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#29494D]/70">
+                    {filteredWithdrawals.map((w) => {
+                      const busy = actionBusyId === w.id;
+                      return (
+                        <tr key={w.id} className="hover:bg-[#08191D]/40">
+                          <td className="py-4 px-5">
+                            <div className="font-medium text-[#F5FAFA]">{w.memberName}</div>
+                            {w.telegramHandle && (
+                              <div className="text-xs text-[#9DBABC]">{w.telegramHandle}</div>
+                            )}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs font-semibold text-[#68C9CD]">
+                            ${Number(w.amountUsd).toFixed(2)} {w.network}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[#F5FAFA]">
+                                {formatShortWallet(w.walletAddress)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyWithdrawWallet(w.id, w.walletAddress)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#08191D] border border-[#29494D] hover:border-[#68C9CD] text-[11px] text-[#BDE9E7]"
+                              >
+                                {copiedWalletId === w.id ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-[#68C9CD]" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-xs">
+                            <span
+                              className={
+                                w.status === 'paid'
+                                  ? 'text-[#68C9CD]'
+                                  : w.status === 'rejected'
+                                  ? 'text-rose-300'
+                                  : 'text-[#BDE9E7]'
+                              }
+                            >
+                              {w.status}
+                            </span>
+                          </td>
+                          <td className="py-4 px-5 text-right whitespace-nowrap">
+                            {w.status === 'pending' || w.status === 'approved' ? (
+                              <div className="inline-flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={120}
+                                  value={payoutTxInputs[w.id] ?? w.payoutTxHash}
+                                  onChange={(e) =>
+                                    setPayoutTxInputs((prev) => ({
+                                      ...prev,
+                                      [w.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="TX Hash (optional)"
+                                  className="w-36 px-2.5 py-1.5 rounded-lg bg-[#08191D] border border-[#29494D] font-mono-tabular text-[11px] text-[#F5FAFA]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleWithdrawalUpdate(w.id, 'paid')}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#68C9CD] text-[#08191D] text-xs font-semibold hover:bg-[#BDE9E7] disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Mark Paid</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleWithdrawalUpdate(w.id, 'rejected')}
+                                  className="px-2.5 py-1.5 rounded-lg border border-rose-500/40 text-rose-300 text-xs hover:bg-rose-950/40 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            ) : w.payoutTxHash && /^0x[a-fA-F0-9]{64}$/.test(w.payoutTxHash) ? (
+                              <a
+                                href={`https://arbiscan.io/tx/${w.payoutTxHash}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-[#68C9CD] hover:underline"
+                              >
+                                <span>Arbiscan</span>
+                                <ArrowUpRight className="w-3 h-3" />
+                              </a>
+                            ) : (
+                              <span className="text-xs text-[#9DBABC]">Closed</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'vip' && (
+          <AdminVipTab
+            vipApps={vipApps}
+            vipAccounts={vipAccounts}
+            vipPayouts={vipPayouts}
+            vipBriefings={vipBriefings}
+            searchTerm={searchTerm}
+            onReload={loadAdminData}
+            onError={setErrorMsg}
+          />
         )}
 
         {activeTab === 'referrals' && (

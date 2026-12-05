@@ -13,6 +13,7 @@ import { PhilosophySection } from '../sections/PhilosophySection';
 import { PillarsSection } from '../sections/PillarsSection';
 import { TradingPathwaysSection } from '../sections/TradingPathwaysSection';
 import { MembershipSection } from '../sections/MembershipSection';
+import { VipSection } from '../sections/VipSection';
 import { HowItWorksSection } from '../sections/HowItWorksSection';
 import { PartnerNetworkSection } from '../sections/PartnerNetworkSection';
 import { CommissionCalculatorSection } from '../sections/CommissionCalculatorSection';
@@ -32,11 +33,13 @@ gsap.registerPlugin(ScrollTrigger);
 
 interface LandingPageProps {
   onNavigateApp: () => void;
+  onNavigateVip?: () => void;
   onNavigateAdmin?: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onNavigateApp,
+  onNavigateVip,
   onNavigateAdmin,
 }) => {
   const reducedMotion = useReducedMotion();
@@ -98,9 +101,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           selectedPathway={selectedPathway}
           onSelectPathway={setSelectedPathway}
           onOpenInterest={openInterestWithTopic}
+          onOpenVipSection={() => scrollToSection('#vip')}
         />
         <MembershipSection
           onRegisterInterest={() => openInterestWithTopic('quidproquo. Starter ($50)')}
+        />
+        <VipSection
+          onOpenVipDashboard={() =>
+            onNavigateVip ? onNavigateVip() : onNavigateApp()
+          }
         />
         <HowItWorksSection />
         <PartnerNetworkSection />

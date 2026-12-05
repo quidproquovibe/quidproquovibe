@@ -10,9 +10,10 @@ import {
   Check,
   Compass,
   Copy,
+  Crown,
+  GitBranch,
   HelpCircle,
   Home,
-  Layers,
   Lock,
   LogIn,
   LogOut,
@@ -24,6 +25,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { SITE_CONFIG } from '../config/site';
+import { VipDashboardPanel } from '../components/VipDashboardPanel';
 import { useAuth } from '../context/AuthContext';
 import { LEADERSHIP_RANKS, NETWORK_LEVELS } from '../data/content';
 import { EARNING_SCENARIOS, QUEST_ITEMS, QuestCategory } from '../data/quests';
@@ -37,14 +39,29 @@ import {
 } from '../lib/evmWallet';
 import {
   fetchSponsorReferrals,
+  fetchUnilevelGenealogy,
   fetchUserPaymentClaims,
+  fetchUserVipApplications,
+  fetchUserVipPayoutRequests,
+  fetchUserWithdrawalRequests,
+  fetchVipAccount,
+  fetchVipBriefings,
+  MIN_WITHDRAWAL_USD,
   PaymentClaimDoc,
   ReferralRecord,
   submitStarterPaymentClaim,
+  submitWithdrawalRequest,
+  UnilevelGenealogyNode,
+  VipAccountDoc,
+  VipApplicationDoc,
+  VipBriefingDoc,
+  VipPayoutRequestDoc,
+  WithdrawalRequestDoc,
 } from '../services/firestoreService';
 import { MiniAppTab, PathwayId } from '../types';
 
 interface MiniAppPageProps {
+  initialTab?: MiniAppTab;
   onBackToSite: () => void;
   onGoAdmin: () => void;
 }
@@ -57,6 +74,7 @@ const MINI_APP_TABS: {
 }[] = [
   { id: 'home', label: 'Home', mobileLabel: 'Home', icon: Home },
   { id: 'trading', label: 'Trading', mobileLabel: 'Trade', icon: BarChart3 },
+  { id: 'vip', label: 'VIP Reserve', mobileLabel: 'VIP', icon: Crown },
   { id: 'partners', label: 'Partners', mobileLabel: 'Partners', icon: Users },
   { id: 'quests', label: 'Quests', mobileLabel: 'Quests', icon: Compass },
   { id: 'leadership', label: 'Leadership', mobileLabel: 'Ranks', icon: Award },
@@ -64,6 +82,7 @@ const MINI_APP_TABS: {
 ];
 
 export const MiniAppPage: React.FC<MiniAppPageProps> = ({
+  initialTab,
   onBackToSite,
   onGoAdmin,
 }) => {
@@ -83,7 +102,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
     saveQuestsProgress,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<MiniAppTab>('home');
+  const [activeTab, setActiveTab] = useState<MiniAppTab>(initialTab || 'home');
   const [selectedPathway, setSelectedPathway] = useState<PathwayId>('self-trade');
   const [questFilter, setQuestFilter] = useState<'all' | QuestCategory>('all');
   const [localQuests, setLocalQuests] = useState<string[]>([]);
@@ -106,10 +125,23 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
   const [copiedTgLink, setCopiedTgLink] = useState(false);
   const [copiedWallet, setCopiedWallet] = useState(false);
   const [paymentClaims, setPaymentClaims] = useState<PaymentClaimDoc[]>([]);
+  const [genealogyNodes, setGenealogyNodes] = useState<UnilevelGenealogyNode[]>([]);
+  const [selectedLevelFilter, setSelectedLevelFilter] = useState<0 | 1 | 2 | 3 | 4 | 5>(0);
+  const [withdrawalRequests, setWithdrawalRequests] = useState<WithdrawalRequestDoc[]>([]);
+  const [withdrawAmountInput, setWithdrawAmountInput] = useState('10');
+  const [withdrawWalletInput, setWithdrawWalletInput] = useState('');
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [withdrawError, setWithdrawError] = useState('');
+  const [withdrawSuccess, setWithdrawSuccess] = useState('');
   const [txHashInput, setTxHashInput] = useState('');
   const [txBusy, setTxBusy] = useState(false);
   const [txError, setTxError] = useState('');
   const [txSuccess, setTxSuccess] = useState('');
+
+  const [vipAccount, setVipAccount] = useState<VipAccountDoc | null>(null);
+  const [vipApplications, setVipApplications] = useState<VipApplicationDoc[]>([]);
+  const [vipPayouts, setVipPayouts] = useState<VipPayoutRequestDoc[]>([]);
+  const [vipBriefings, setVipBriefings] = useState<VipBriefingDoc[]>([]);
 
   const reducedMotion = useReducedMotion();
   const { isTelegramEnv, tgUser, initData, openExternalUrl } = useTelegramWebApp();
@@ -157,15 +189,57 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
   }, [memberProfile]);
 
   useEffect(() => {
+    if (connectedWalletAddress && !withdrawWalletInput) {
+      setWithdrawWalletInput(connectedWalletAddress);
+    }
+  }, [connectedWalletAddress, withdrawWalletInput]);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (!user) {
+      setVipAccount(null);
+      setVipApplications([]);
+      setVipPayouts([]);
+      setVipBriefings([]);
+      return;
+    }
+    fetchVipAccount(user.uid)
+      .then((acc) => setVipAccount(acc))
+      .catch(() => {});
+    fetchUserVipApplications(user.uid)
+      .then((apps) => setVipApplications(apps))
+      .catch(() => {});
+    fetchUserVipPayoutRequests(user.uid)
+      .then((reqs) => setVipPayouts(reqs))
+      .catch(() => {});
+    fetchVipBriefings()
+      .then((briefs) => setVipBriefings(briefs))
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
     if (!user || !memberProfile) {
       setSponsorReferrals([]);
+      setGenealogyNodes([]);
+      setWithdrawalRequests([]);
       return;
     }
     fetchSponsorReferrals(memberProfile.uid)
       .then((records) => setSponsorReferrals(records))
       .catch(() => {});
+    fetchUnilevelGenealogy(memberProfile.uid)
+      .then((nodes) => setGenealogyNodes(nodes))
+      .catch(() => {});
     fetchUserPaymentClaims(memberProfile.uid)
       .then((claims) => setPaymentClaims(claims))
+      .catch(() => {});
+    fetchUserWithdrawalRequests(memberProfile.uid)
+      .then((reqs) => setWithdrawalRequests(reqs))
       .catch(() => {});
   }, [user, memberProfile]);
 
@@ -247,6 +321,41 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
       );
     } finally {
       setTxBusy(false);
+    }
+  };
+
+  const reservedWithdrawalUsd = withdrawalRequests
+    .filter((r) => r.status !== 'rejected')
+    .reduce((sum, r) => sum + (Number(r.amountUsd) || 0), 0);
+  const availableCommissionUsd = Math.max(
+    0,
+    (memberProfile?.grossCommissionUsd ?? 0) - reservedWithdrawalUsd
+  );
+
+  const handleSubmitWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !memberProfile) return;
+    setWithdrawError('');
+    setWithdrawSuccess('');
+    setWithdrawBusy(true);
+    try {
+      const created = await submitWithdrawalRequest({
+        uid: user.uid,
+        memberName: memberProfile.displayName,
+        telegramHandle: memberProfile.telegramHandle,
+        amountUsd: Number(withdrawAmountInput),
+        walletAddress: withdrawWalletInput || connectedWalletAddress,
+      });
+      setWithdrawalRequests((prev) => [created, ...prev]);
+      setWithdrawSuccess(
+        `Withdrawal request for $${created.amountUsd.toFixed(2)} USDC-ARB20 submitted for admin payout.`
+      );
+    } catch (err) {
+      setWithdrawError(
+        err instanceof Error ? err.message : 'Unable to submit withdrawal request.'
+      );
+    } finally {
+      setWithdrawBusy(false);
     }
   };
 
@@ -424,6 +533,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
             {MINI_APP_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
+              const isVipTab = tab.id === 'vip';
               return (
                 <button
                   key={tab.id}
@@ -431,7 +541,11 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                   onClick={() => setActiveTab(tab.id)}
                   className={`w-full px-4 py-3 rounded-xl text-sm font-medium flex items-center justify-between gap-3 transition-colors ${
                     active
-                      ? 'bg-[#68C9CD] text-[#08191D] font-semibold'
+                      ? isVipTab
+                        ? 'bg-[#E6C67A] text-[#081316] font-semibold'
+                        : 'bg-[#68C9CD] text-[#08191D] font-semibold'
+                      : isVipTab
+                      ? 'text-[#E6C67A] hover:bg-[#081417] border border-[#E6C67A]/25'
                       : 'text-[#9DBABC] hover:text-[#F5FAFA] hover:bg-[#08191D]/50'
                   }`}
                 >
@@ -446,6 +560,15 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                       }`}
                     >
                       {activeQuestList.length}/{QUEST_ITEMS.length}
+                    </span>
+                  )}
+                  {isVipTab && vipAccount?.status === 'active' && (
+                    <span
+                      className={`font-mono-tabular text-[10px] uppercase ${
+                        active ? 'text-[#081316]' : 'text-[#E6C67A]'
+                      }`}
+                    >
+                      Active
                     </span>
                   )}
                 </button>
@@ -657,7 +780,7 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                         {metrics.verifiedSales}
                       </p>
                       <p className="text-[11px] text-[#9DBABC] mt-1">
-                        ${metrics.directCommission} gross direct commission
+                        ${availableCommissionUsd.toFixed(2)} withdrawable (${metrics.directCommission} earned)
                       </p>
                     </div>
                     <div className="rounded-2xl p-5 bg-[#102B30]/60 border border-[#29494D]">
@@ -1092,6 +1215,31 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                 </div>
               )}
 
+              {activeTab === 'vip' && (
+                <VipDashboardPanel
+                  uid={user?.uid || null}
+                  userEmail={user?.email || ''}
+                  userDisplayName={user?.displayName || ''}
+                  memberProfile={memberProfile}
+                  connectedWalletAddress={connectedWalletAddress}
+                  capturedRefCode={capturedRefCode}
+                  vipAccount={vipAccount}
+                  vipApplications={vipApplications}
+                  vipPayouts={vipPayouts}
+                  vipBriefings={vipBriefings}
+                  sponsorReferrals={sponsorReferrals}
+                  referralUrl={referralUrl}
+                  telegramBotReferralUrl={telegramBotReferralUrl}
+                  onApplicationCreated={(app) =>
+                    setVipApplications((prev) => [app, ...prev])
+                  }
+                  onPayoutCreated={(payout) =>
+                    setVipPayouts((prev) => [payout, ...prev])
+                  }
+                  onRequestAuth={handleQuickAffiliateSetup}
+                />
+              )}
+
               {activeTab === 'partners' && (
                 <div className="space-y-6">
                   {/* Top Partner Summary Cards */}
@@ -1103,15 +1251,15 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                       </p>
                     </div>
                     <div className="rounded-2xl p-5 bg-[#102B30]/75 border border-[#29494D]">
-                      <p className="text-xs text-[#9DBABC]">Direct Commissions</p>
+                      <p className="text-xs text-[#9DBABC]">Available to Withdraw</p>
                       <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#68C9CD] mt-2">
-                        ${metrics.directCommission}.00
+                        ${availableCommissionUsd.toFixed(2)}
                       </p>
                     </div>
                     <div className="rounded-2xl p-5 bg-[#102B30]/75 border border-[#29494D]">
-                      <p className="text-xs text-[#9DBABC]">Referred Signups</p>
+                      <p className="text-xs text-[#9DBABC]">Unilevel Downline (L1–L5)</p>
                       <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#BDE9E7] mt-2">
-                        {sponsorReferrals.length}
+                        {genealogyNodes.length}
                       </p>
                     </div>
                     <div className="rounded-2xl p-5 bg-[#102B30]/75 border border-[#29494D]">
@@ -1275,87 +1423,310 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
                     </div>
                   </div>
 
-                  {/* 5-Level Attribution Structure */}
-                  <div className="rounded-2xl p-6 bg-[#102B30]/60 border border-[#29494D]">
-                    <div className="flex items-center justify-between gap-3 mb-4">
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-[#68C9CD]" />
-                        <h2 className="font-display text-lg font-bold text-[#F5FAFA]">
-                          Unilevel Attribution Structure
+                  {/* Commission Withdrawal Request Card ($10 Min · USDC-ARB20) */}
+                  <div className="rounded-2xl p-6 sm:p-7 bg-[#102B30]/80 border border-[#68C9CD]/45 space-y-5">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD] mb-1">
+                          PARTNER PAYOUTS · {SITE_CONFIG.payment.networkCode}
+                        </p>
+                        <h2 className="font-display text-xl font-bold text-[#F5FAFA]">
+                          Commission Withdrawal Request
                         </h2>
+                        <p className="text-xs text-[#9DBABC] mt-1">
+                          Minimum withdrawal is <strong>${MIN_WITHDRAWAL_USD}.00 USD</strong>,
+                          settled in USDC on Arbitrum One (ARB20).
+                        </p>
                       </div>
-                      <span className="text-[11px] font-mono-tabular text-[#9DBABC]">
-                        Indirect rates pending activation
-                      </span>
+                      <div className="text-right font-mono-tabular">
+                        <p className="text-[11px] text-[#9DBABC]">Available Balance</p>
+                        <p className="text-2xl font-bold text-[#68C9CD]">
+                          ${availableCommissionUsd.toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-[#9DBABC]">
+                          Earned ${metrics.directCommission}.00 · Reserved/Paid $
+                          {reservedWithdrawalUsd.toFixed(2)}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {NETWORK_LEVELS.map((lvl) => (
-                        <div
-                          key={lvl.id}
-                          className="p-4 rounded-xl bg-[#08191D] border border-[#29494D] flex items-center justify-between gap-3"
-                        >
-                          <div>
-                            <p className="font-display text-sm font-bold text-[#F5FAFA]">
-                              {lvl.label}
-                            </p>
-                            <p className="text-[11px] text-[#9DBABC]">{lvl.role}</p>
+                    {memberProfile ? (
+                      <form onSubmit={handleSubmitWithdrawal} className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                          <div className="sm:col-span-4 relative">
+                            <input
+                              type="number"
+                              min={MIN_WITHDRAWAL_USD}
+                              step="0.01"
+                              value={withdrawAmountInput}
+                              onChange={(e) => setWithdrawAmountInput(e.target.value)}
+                              placeholder={`Min $${MIN_WITHDRAWAL_USD}`}
+                              aria-label="Withdrawal amount in USD"
+                              className="w-full px-4 py-3 pr-14 rounded-xl bg-[#08191D] border border-[#29494D] font-mono-tabular text-xs text-[#F5FAFA] placeholder:text-[#9DBABC]/50 focus:outline-none focus:border-[#68C9CD]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWithdrawAmountInput(
+                                  String(Math.max(MIN_WITHDRAWAL_USD, availableCommissionUsd))
+                                )
+                              }
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#68C9CD] hover:underline"
+                            >
+                              MAX
+                            </button>
                           </div>
-                          <span
-                            className={`font-mono-tabular text-[11px] ${
-                              lvl.level === 0 ? 'text-[#68C9CD]' : 'text-[#9DBABC]'
-                            }`}
+                          <input
+                            type="text"
+                            maxLength={42}
+                            value={withdrawWalletInput}
+                            onChange={(e) => setWithdrawWalletInput(e.target.value)}
+                            placeholder="Your Arbitrum USDC-ARB20 Wallet (0x...)"
+                            aria-label="Your Arbitrum USDC-ARB20 wallet address"
+                            className="sm:col-span-5 px-4 py-3 rounded-xl bg-[#08191D] border border-[#29494D] font-mono-tabular text-xs text-[#F5FAFA] placeholder:text-[#9DBABC]/50 focus:outline-none focus:border-[#68C9CD]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={withdrawBusy || availableCommissionUsd < MIN_WITHDRAWAL_USD}
+                            className="sm:col-span-3 min-h-[44px] px-4 py-3 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-xs hover:bg-[#BDE9E7] disabled:opacity-50 transition-colors whitespace-nowrap"
                           >
-                            {lvl.status}
-                          </span>
+                            {withdrawBusy ? 'Submitting...' : `Withdraw ($${MIN_WITHDRAWAL_USD}+)`}
+                          </button>
                         </div>
-                      ))}
-                    </div>
-                  </div>
 
-                  {/* Live Tracked Referral Ledger */}
-                  <div className="rounded-2xl p-6 bg-[#102B30]/60 border border-[#29494D]">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                      <h2 className="font-display text-lg font-bold text-[#F5FAFA]">
-                        Your Tracked Referrals &amp; Commissions
-                      </h2>
-                      <span className="text-xs text-[#9DBABC]">
-                        $10 per admin-verified $50 Starter sale
-                      </span>
-                    </div>
-
-                    {sponsorReferrals.length === 0 ? (
-                      <div className="py-10 text-center text-sm text-[#9DBABC]">
-                        No referred signups tracked yet. Share your unique referral link
-                        above to attribute registrations and verified Starter sales.
-                      </div>
+                        {availableCommissionUsd < MIN_WITHDRAWAL_USD && (
+                          <p className="text-[11px] text-[#9DBABC]">
+                            Earn at least ${MIN_WITHDRAWAL_USD}.00 in verified commissions
+                            (1 verified Starter referral) to unlock withdrawal requests.
+                          </p>
+                        )}
+                        {withdrawError && (
+                          <p className="text-xs text-rose-300" role="alert">
+                            {withdrawError}
+                          </p>
+                        )}
+                        {withdrawSuccess && (
+                          <p className="text-xs text-[#68C9CD]" role="status">
+                            {withdrawSuccess}
+                          </p>
+                        )}
+                      </form>
                     ) : (
-                      <div className="divide-y divide-[#29494D]">
-                        {sponsorReferrals.map((row) => (
+                      <p className="text-xs text-[#BDE9E7]">
+                        Sign in using the registration card above to request commission withdrawals.
+                      </p>
+                    )}
+
+                    {withdrawalRequests.length > 0 && (
+                      <div className="pt-3 border-t border-[#29494D] space-y-2">
+                        <p className="text-xs font-semibold text-[#9DBABC]">
+                          Your Withdrawal History
+                        </p>
+                        {withdrawalRequests.map((req) => (
                           <div
-                            key={row.referredUid}
-                            className="py-3.5 flex items-center justify-between gap-4 text-sm"
+                            key={req.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#08191D] border border-[#29494D] text-xs"
                           >
-                            <div>
-                              <p className="font-medium text-[#F5FAFA]">
-                                {row.referredName}
-                              </p>
-                              <p className="font-mono-tabular text-xs text-[#9DBABC]">
-                                {row.packagePurchased === 'starter_50'
-                                  ? 'quidproquo. Starter ($50)'
-                                  : 'Free Registration'}
-                              </p>
+                            <div className="min-w-0">
+                              <span className="font-mono-tabular font-semibold text-[#F5FAFA]">
+                                ${Number(req.amountUsd).toFixed(2)} {req.network}
+                              </span>
+                              <span className="text-[#9DBABC] ml-2 font-mono-tabular">
+                                → {formatShortWallet(req.walletAddress)}
+                              </span>
                             </div>
-                            <div className="text-right">
-                              <p className="font-mono-tabular font-semibold text-[#68C9CD]">
-                                ${row.commissionUsd}.00
-                              </p>
-                              <p className="text-xs text-[#9DBABC]">{row.status}</p>
+                            <div className="flex items-center gap-3">
+                              {req.payoutTxHash && /^0x[a-fA-F0-9]{64}$/.test(req.payoutTxHash) && (
+                                <a
+                                  href={`https://arbiscan.io/tx/${req.payoutTxHash}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[#68C9CD] hover:underline"
+                                >
+                                  <span>TX</span>
+                                  <ArrowUpRight className="w-3 h-3" />
+                                </a>
+                              )}
+                              <span
+                                className={`font-mono-tabular uppercase ${
+                                  req.status === 'paid'
+                                    ? 'text-[#68C9CD]'
+                                    : req.status === 'rejected'
+                                    ? 'text-rose-300'
+                                    : 'text-[#BDE9E7]'
+                                }`}
+                              >
+                                {req.status}
+                              </span>
                             </div>
                           </div>
                         ))}
                       </div>
                     )}
+                  </div>
+
+                  {/* Unilevel Marketing Pipeline & 5-Level Genealogy */}
+                  <div className="rounded-2xl p-6 sm:p-7 bg-[#102B30]/65 border border-[#29494D] space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <GitBranch className="w-4 h-4 text-[#68C9CD]" />
+                        <div>
+                          <h2 className="font-display text-lg sm:text-xl font-bold text-[#F5FAFA]">
+                            Unilevel Pipeline &amp; Genealogy (Levels 1–5)
+                          </h2>
+                          <p className="text-xs text-[#9DBABC]">
+                            Live multi-level downline tree and conversion stages across your network.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular text-[#68C9CD]">
+                        L1 Direct Active · L2–L5 Tracking Live
+                      </span>
+                    </div>
+
+                    {/* Pipeline Stages */}
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="p-3.5 rounded-xl bg-[#08191D] border border-[#29494D]">
+                        <p className="text-[11px] text-[#9DBABC]">Registered Free</p>
+                        <p className="font-mono-tabular text-xl font-bold text-[#F5FAFA] mt-1">
+                          {genealogyNodes.filter((n) => n.status === 'registered').length}
+                        </p>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-[#08191D] border border-[#29494D]">
+                        <p className="text-[11px] text-[#9DBABC]">Pending Activation</p>
+                        <p className="font-mono-tabular text-xl font-bold text-[#BDE9E7] mt-1">
+                          {
+                            genealogyNodes.filter((n) => n.status === 'pending_verification')
+                              .length
+                          }
+                        </p>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-[#08191D] border border-[#68C9CD]/40">
+                        <p className="text-[11px] text-[#9DBABC]">Verified Starter ($50)</p>
+                        <p className="font-mono-tabular text-xl font-bold text-[#68C9CD] mt-1">
+                          {genealogyNodes.filter((n) => n.status === 'verified').length}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* 5-Level Attribution Tier Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {NETWORK_LEVELS.map((lvl) => {
+                        const countForLevel =
+                          lvl.level === 0
+                            ? sponsorReferrals.length
+                            : genealogyNodes.filter((n) => n.level === lvl.level).length;
+                        return (
+                          <div
+                            key={lvl.id}
+                            className="p-4 rounded-xl bg-[#08191D] border border-[#29494D] flex items-center justify-between gap-3"
+                          >
+                            <div>
+                              <p className="font-display text-sm font-bold text-[#F5FAFA]">
+                                {lvl.label}{' '}
+                                {lvl.level > 0 && (
+                                  <span className="font-mono-tabular text-xs font-normal text-[#68C9CD]">
+                                    ({countForLevel})
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-[#9DBABC]">{lvl.role}</p>
+                            </div>
+                            <span
+                              className={`font-mono-tabular text-[11px] ${
+                                lvl.level === 0 ? 'text-[#68C9CD]' : 'text-[#9DBABC]'
+                              }`}
+                            >
+                              {lvl.status}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Interactive Level Filter + Genealogy Tree */}
+                    <div className="space-y-3 pt-2 border-t border-[#29494D]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#68C9CD]">
+                          Genealogy Tree View
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {([0, 1, 2, 3, 4, 5] as const).map((lvl) => {
+                            const count =
+                              lvl === 0
+                                ? genealogyNodes.length
+                                : genealogyNodes.filter((n) => n.level === lvl).length;
+                            const active = selectedLevelFilter === lvl;
+                            return (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onClick={() => setSelectedLevelFilter(lvl)}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-mono-tabular transition-colors ${
+                                  active
+                                    ? 'bg-[#68C9CD] text-[#08191D] font-semibold'
+                                    : 'bg-[#08191D] border border-[#29494D] text-[#9DBABC] hover:text-[#F5FAFA]'
+                                }`}
+                              >
+                                {lvl === 0 ? `All (${count})` : `L${lvl} (${count})`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {genealogyNodes.filter(
+                        (n) => selectedLevelFilter === 0 || n.level === selectedLevelFilter
+                      ).length === 0 ? (
+                        <div className="py-8 text-center text-xs sm:text-sm text-[#9DBABC] rounded-xl bg-[#08191D]/60 border border-[#29494D]">
+                          No members in{' '}
+                          {selectedLevelFilter === 0
+                            ? 'your unilevel network yet'
+                            : `Level ${selectedLevelFilter} yet`}
+                          . Share your referral link to build your Level 1–5 genealogy.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {genealogyNodes
+                            .filter(
+                              (n) =>
+                                selectedLevelFilter === 0 || n.level === selectedLevelFilter
+                            )
+                            .map((node) => (
+                              <div
+                                key={node.referredUid}
+                                style={{ marginLeft: `${(node.level - 1) * 12}px` }}
+                                className="p-3.5 rounded-xl bg-[#08191D] border border-[#29494D] flex items-center justify-between gap-4 text-xs sm:text-sm"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="px-2 py-1 rounded-md bg-[#102B30] border border-[#68C9CD]/40 font-mono-tabular text-[11px] font-semibold text-[#68C9CD] shrink-0">
+                                    L{node.level}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-[#F5FAFA] truncate">
+                                      {node.referredName}
+                                    </p>
+                                    <p className="font-mono-tabular text-[11px] text-[#9DBABC] truncate">
+                                      Sponsor: {node.sponsorCode} ·{' '}
+                                      {node.packagePurchased === 'starter_50'
+                                        ? 'Starter ($50)'
+                                        : 'Free Affiliate'}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <p className="font-mono-tabular font-semibold text-[#68C9CD]">
+                                    {node.level === 1 ? `$${node.commissionUsd}.00` : 'Tracked'}
+                                  </p>
+                                  <p className="text-[11px] font-mono-tabular text-[#9DBABC] uppercase">
+                                    {node.status}
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1574,18 +1945,25 @@ export const MiniAppPage: React.FC<MiniAppPageProps> = ({
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mini App navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#08191D]/95 backdrop-blur-md border-t border-[#29494D] grid grid-cols-6 items-center px-1"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#08191D]/95 backdrop-blur-md border-t border-[#29494D] grid grid-cols-7 items-center px-1"
       >
         {MINI_APP_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
+          const isVipTab = tab.id === 'vip';
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[44px] flex flex-col items-center justify-center transition-colors ${
-                active ? 'text-[#68C9CD]' : 'text-[#9DBABC]'
+                active
+                  ? isVipTab
+                    ? 'text-[#E6C67A]'
+                    : 'text-[#68C9CD]'
+                  : isVipTab
+                  ? 'text-[#E6C67A]/75'
+                  : 'text-[#9DBABC]'
               }`}
             >
               <Icon className="w-4 h-4" />

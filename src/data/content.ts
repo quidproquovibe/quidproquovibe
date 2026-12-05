@@ -86,6 +86,23 @@ export const TRADING_PATHWAYS: TradingPathway[] = [
     ctaLabel: 'Explore Managed Trading',
     disabled: true,
   },
+  {
+    id: 'vip',
+    title: 'VIP Reserve',
+    audience: 'For private reserve capital partners & high-conviction stewards',
+    status: 'Invite / Application Only',
+    statusNote: 'PRIVATE RESERVE · BY APPLICATION',
+    summary:
+      'Bespoke capital allocation tracking, live cycle payout countdowns, priority USDC-ARB20 settlement, and private market & internal intelligence briefings.',
+    features: [
+      'Capital infusion & net % return ledger',
+      'Live cycle payout countdown & priority settlement',
+      'Private VIP invite & referral attribution circle',
+      'Curated market highlights & internal desk news',
+      'Direct concierge review upon vetting approval',
+    ],
+    ctaLabel: 'Apply for VIP Access',
+  },
 ];
 
 export const HOW_IT_WORKS_STEPS: JourneyStep[] = [

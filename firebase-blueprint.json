@@ -22,6 +22,9 @@
           "minLength": 1,
           "maxLength": 60
         },
+        "uplineUids": {
+          "type": "array"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -167,6 +170,9 @@
         "status": {
           "type": "string",
           "enum": ["registered", "pending_verification", "verified", "refunded"]
+        },
+        "uplineUids": {
+          "type": "array"
         },
         "createdAt": {
           "type": "string",
@@ -342,6 +348,317 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Commission withdrawal request (minimum $10 USD) settled in USDC-ARB20.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "telegramHandle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "amountUsd": {
+          "type": "number"
+        },
+        "network": {
+          "type": "string",
+          "enum": ["USDC-ARB20"]
+        },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "payoutTxHash": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "paid", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "memberName",
+        "telegramHandle",
+        "amountUsd",
+        "network",
+        "walletAddress",
+        "payoutTxHash",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VipApplication": {
+      "title": "VipApplication",
+      "description": "Exclusive VIP Reserve onboarding application submitted by prospective private allocation members.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "telegramHandle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "intendedInfusionUsd": {
+          "type": "number"
+        },
+        "experienceLevel": {
+          "type": "string",
+          "enum": ["Active Trader", "Capital Partner", "Community Leader"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "telegramHandle",
+        "walletAddress",
+        "intendedInfusionUsd",
+        "experienceLevel",
+        "inviteCode",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VipAccount": {
+      "title": "VipAccount",
+      "description": "Admin-managed Private Reserve VIP account ledger tracking capital infusion, returns, and payout cycle countdown.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tierName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused"]
+        },
+        "capitalInfusionUsd": {
+          "type": "number"
+        },
+        "returnPercent": {
+          "type": "number"
+        },
+        "nextPayoutAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "conciergeNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "memberName",
+        "tierName",
+        "status",
+        "capitalInfusionUsd",
+        "returnPercent",
+        "nextPayoutAt",
+        "walletAddress",
+        "conciergeNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VipPayoutRequest": {
+      "title": "VipPayoutRequest",
+      "description": "VIP Reserve payout request settled in USDC-ARB20.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "payoutType": {
+          "type": "string",
+          "enum": ["Returns Only", "Cycle Settlement", "Custom"]
+        },
+        "amountUsd": {
+          "type": "number"
+        },
+        "network": {
+          "type": "string",
+          "enum": ["USDC-ARB20"]
+        },
+        "walletAddress": {
+          "type": "string",
+          "minLength": 42,
+          "maxLength": 42,
+          "pattern": "^0x[a-fA-F0-9]{40}$"
+        },
+        "payoutTxHash": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "paid", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "memberName",
+        "payoutType",
+        "amountUsd",
+        "network",
+        "walletAddress",
+        "payoutTxHash",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VipBriefing": {
+      "title": "VipBriefing",
+      "description": "Curated VIP market highlights and internal ecosystem briefings.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": ["Market Highlight", "Internal News"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "authorLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["category", "title", "summary", "authorLabel", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -364,6 +681,26 @@
     "/paymentClaims/{claimId}": {
       "schema": { "$ref": "#/entities/PaymentClaim" },
       "description": "USDC-ARB20 Starter activation submissions for admin verification."
+    },
+    "/withdrawalRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Partner commission withdrawal requests (minimum $10) for admin payout."
+    },
+    "/vipApplications/{appId}": {
+      "schema": { "$ref": "#/entities/VipApplication" },
+      "description": "VIP Reserve membership applications for concierge review."
+    },
+    "/vipAccounts/{userId}": {
+      "schema": { "$ref": "#/entities/VipAccount" },
+      "description": "Admin-managed Private Reserve VIP accounts."
+    },
+    "/vipPayoutRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/VipPayoutRequest" },
+      "description": "Active VIP member payout requests settled in USDC-ARB20."
+    },
+    "/vipBriefings/{briefingId}": {
+      "schema": { "$ref": "#/entities/VipBriefing" },
+      "description": "VIP desk market highlights and internal briefings."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },

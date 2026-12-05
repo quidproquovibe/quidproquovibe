@@ -64,10 +64,11 @@ export default function App() {
         >
           <LandingPage
             onNavigateApp={() => navigate('/app')}
+            onNavigateVip={() => navigate('/vip')}
             onNavigateAdmin={() => navigate('/admin')}
           />
         </motion.div>
-      ) : route === '/app' ? (
+      ) : route === '/app' || route === '/vip' ? (
         <motion.div
           key="mini-app"
           initial={reducedMotion ? false : { opacity: 0 }}
@@ -76,6 +77,7 @@ export default function App() {
           transition={{ duration: 0.2 }}
         >
           <MiniAppPage
+            initialTab={route === '/vip' ? 'vip' : 'home'}
             onBackToSite={() => navigate('/')}
             onGoAdmin={() => navigate('/admin')}
           />

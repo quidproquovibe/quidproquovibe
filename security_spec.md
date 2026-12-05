@@ -23,4 +23,9 @@
 13. Telegram/anonymous session (`email_verified: false`) attempting admin `list`, `/admins` access, or sale verification -> `PERMISSION_DENIED`
 14. User submitting `/paymentClaims/{id}` with altered `recipientAddress`, `amountUsd != 50`, or `status: 'verified'` -> `PERMISSION_DENIED`
 15. Member writing malformed or oversized `walletAddress` (not `''` or `0x` + 40 hex chars) -> `PERMISSION_DENIED`
+16. User creating `/withdrawalRequests/{id}` with `amountUsd < 10`, `amountUsd > grossCommissionUsd`, or `status: 'paid'` -> `PERMISSION_DENIED`
+17. Non-admin creating or modifying `/vipAccounts/{uid}` or `/vipBriefings/{id}` -> `PERMISSION_DENIED`
+18. Non-VIP member submitting `/vipPayoutRequests/{id}` without an active `/vipAccounts/{uid}` document -> `PERMISSION_DENIED`
+
+
 

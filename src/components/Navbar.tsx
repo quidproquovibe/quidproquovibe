@@ -10,6 +10,7 @@ interface NavbarProps {
 const NAV_LINKS = [
   { label: 'About', href: '#about' },
   { label: 'Trading', href: '#trading' },
+  { label: 'VIP', href: '#vip' },
   { label: 'Partners', href: '#partners' },
   { label: 'Leadership', href: '#leadership' },
   { label: 'FAQ', href: '#faq' },

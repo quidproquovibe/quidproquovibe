@@ -48,11 +48,16 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidReferralCode(data) {
       return data.keys().hasAll(['code', 'ownerUid', 'ownerLabel', 'createdAt'])
-        && data.keys().hasOnly(['code', 'ownerUid', 'ownerLabel', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'ownerLabel', 'uplineUids', 'createdAt'])
         && data.code is string && data.code.size() >= 5 && data.code.size() <= 20
         && data.code.matches('^QPQ[A-Z0-9]{2,17}$')
         && data.ownerUid is string && isValidId(data.ownerUid)
         && data.ownerLabel is string && data.ownerLabel.size() >= 1 && data.ownerLabel.size() <= 60
+        && (!('uplineUids' in data) || (
+          data.uplineUids is list &&
+          data.uplineUids.size() <= 5 &&
+          (data.uplineUids.size() == 0 || (data.uplineUids[0] is string && isValidId(data.uplineUids[0])))
+        ))
         && data.createdAt is timestamp;
     }
 
@@ -97,7 +102,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'referredUid', 'referredName', 'sponsorUid', 'sponsorCode',
-          'packagePurchased', 'commissionUsd', 'status', 'createdAt', 'updatedAt'
+          'packagePurchased', 'commissionUsd', 'status', 'uplineUids', 'createdAt', 'updatedAt'
         ])
         && data.referredUid is string && isValidId(data.referredUid)
         && data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 80
@@ -107,6 +112,13 @@ service cloud.firestore {
         && data.packagePurchased in ['none', 'starter_50']
         && data.commissionUsd is number && data.commissionUsd >= 0 && data.commissionUsd <= 100
         && data.status in ['registered', 'pending_verification', 'verified', 'refunded']
+        && (!('uplineUids' in data) || (
+          data.uplineUids is list &&
+          data.uplineUids.size() >= 1 &&
+          data.uplineUids.size() <= 5 &&
+          data.uplineUids[0] is string &&
+          isValidId(data.uplineUids[0])
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -157,6 +169,116 @@ service cloud.firestore {
         && data.recipientAddress == '0xf42207da7bc0aa6720d9e21be23ff2c5556afa39'
         && data.txHash is string && data.txHash.size() >= 8 && data.txHash.size() <= 120
         && data.status in ['pending', 'verified', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawalRequest(data) {
+      return data.keys().hasAll([
+          'uid', 'memberName', 'telegramHandle', 'amountUsd', 'network',
+          'walletAddress', 'payoutTxHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'memberName', 'telegramHandle', 'amountUsd', 'network',
+          'walletAddress', 'payoutTxHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80
+        && data.telegramHandle is string && data.telegramHandle.size() <= 64
+        && data.amountUsd is number && data.amountUsd >= 10 && data.amountUsd <= 100000
+        && data.network == 'USDC-ARB20'
+        && data.walletAddress is string && data.walletAddress.size() == 42
+        && data.walletAddress.matches('^0x[a-fA-F0-9]{40}$')
+        && data.payoutTxHash is string && data.payoutTxHash.size() <= 120
+        && data.status in ['pending', 'approved', 'paid', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVipApplication(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'telegramHandle', 'walletAddress',
+          'intendedInfusionUsd', 'experienceLevel', 'inviteCode', 'notes',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'telegramHandle', 'walletAddress',
+          'intendedInfusionUsd', 'experienceLevel', 'inviteCode', 'notes',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.telegramHandle is string && data.telegramHandle.size() >= 1 && data.telegramHandle.size() <= 64
+        && data.walletAddress is string && data.walletAddress.size() == 42
+        && data.walletAddress.matches('^0x[a-fA-F0-9]{40}$')
+        && data.intendedInfusionUsd is number && data.intendedInfusionUsd >= 500 && data.intendedInfusionUsd <= 10000000
+        && data.experienceLevel in ['Active Trader', 'Capital Partner', 'Community Leader']
+        && data.inviteCode is string && data.inviteCode.size() <= 20
+        && data.notes is string && data.notes.size() <= 500
+        && data.status in ['pending', 'approved', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVipAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'memberName', 'tierName', 'status', 'capitalInfusionUsd',
+          'returnPercent', 'nextPayoutAt', 'walletAddress', 'conciergeNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'memberName', 'tierName', 'status', 'capitalInfusionUsd',
+          'returnPercent', 'nextPayoutAt', 'walletAddress', 'conciergeNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80
+        && data.tierName is string && data.tierName.size() >= 1 && data.tierName.size() <= 60
+        && data.status in ['active', 'paused']
+        && data.capitalInfusionUsd is number && data.capitalInfusionUsd >= 0 && data.capitalInfusionUsd <= 10000000
+        && data.returnPercent is number && data.returnPercent >= -100 && data.returnPercent <= 1000
+        && data.nextPayoutAt is string && data.nextPayoutAt.size() >= 10 && data.nextPayoutAt.size() <= 40
+        && data.walletAddress is string && data.walletAddress.size() == 42
+        && data.walletAddress.matches('^0x[a-fA-F0-9]{40}$')
+        && data.conciergeNote is string && data.conciergeNote.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVipPayoutRequest(data) {
+      return data.keys().hasAll([
+          'uid', 'memberName', 'payoutType', 'amountUsd', 'network',
+          'walletAddress', 'payoutTxHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'memberName', 'payoutType', 'amountUsd', 'network',
+          'walletAddress', 'payoutTxHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80
+        && data.payoutType in ['Returns Only', 'Cycle Settlement', 'Custom']
+        && data.amountUsd is number && data.amountUsd >= 10 && data.amountUsd <= 10000000
+        && data.network == 'USDC-ARB20'
+        && data.walletAddress is string && data.walletAddress.size() == 42
+        && data.walletAddress.matches('^0x[a-fA-F0-9]{40}$')
+        && data.payoutTxHash is string && data.payoutTxHash.size() <= 120
+        && data.status in ['pending', 'approved', 'paid', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVipBriefing(data) {
+      return data.keys().hasAll([
+          'category', 'title', 'summary', 'authorLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'title', 'summary', 'authorLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.category in ['Market Highlight', 'Internal News']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 600
+        && data.authorLabel is string && data.authorLabel.size() >= 1 && data.authorLabel.size() <= 60
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -234,9 +356,16 @@ service cloud.firestore {
     match /referrals/{referralId} {
       allow get: if isValidId(referralId) && (
         isAdmin() ||
-        (isVerifiedUser() && (existing().sponsorUid == request.auth.uid || existing().referredUid == request.auth.uid))
+        (isVerifiedUser() && (
+          existing().sponsorUid == request.auth.uid ||
+          existing().referredUid == request.auth.uid ||
+          ('uplineUids' in existing() && request.auth.uid in existing().uplineUids)
+        ))
       );
-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.sponsorUid == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && (
+        resource.data.sponsorUid == request.auth.uid ||
+        ('uplineUids' in resource.data && request.auth.uid in resource.data.uplineUids)
+      ));
       allow create: if isVerifiedUser()
         && isValidId(referralId)
         && isValidReferral(incoming())
@@ -246,6 +375,10 @@ service cloud.firestore {
         && incoming().commissionUsd == 0
         && incoming().status == 'registered'
         && incoming().sponsorUid != request.auth.uid
+        && (!('uplineUids' in incoming()) || (
+          incoming().uplineUids[0] == incoming().sponsorUid &&
+          !(request.auth.uid in incoming().uplineUids)
+        ))
         && exists(/databases/$(database)/documents/referralCodes/$(incoming().sponsorCode))
         && get(/databases/$(database)/documents/referralCodes/$(incoming().sponsorCode)).data.ownerUid == incoming().sponsorUid
         && incoming().createdAt == request.time
@@ -309,6 +442,121 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(claimId);
+    }
+
+    // Commission Withdrawal Requests (Minimum $10 · USDC-ARB20)
+    match /withdrawalRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidWithdrawalRequest(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().payoutTxHash == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.grossCommissionUsd >= incoming().amountUsd;
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidWithdrawalRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().amountUsd == existing().amountUsd
+        && incoming().walletAddress == existing().walletAddress
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // VIP Reserve Applications
+    match /vipApplications/{appId} {
+      allow get: if isValidId(appId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidVipApplication(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(appId)
+        && isValidVipApplication(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(appId);
+    }
+
+    // Admin-Managed VIP Accounts
+    match /vipAccounts/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidVipAccount(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidVipAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // VIP Reserve Payout Requests
+    match /vipPayoutRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidVipPayoutRequest(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().payoutTxHash == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vipAccounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/vipAccounts/$(request.auth.uid)).data.status == 'active';
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidVipPayoutRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().amountUsd == existing().amountUsd
+        && incoming().walletAddress == existing().walletAddress
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // VIP Market Highlights & Internal News
+    match /vipBriefings/{briefingId} {
+      allow get: if isVerifiedUser() && isValidId(briefingId);
+      allow list: if isVerifiedUser();
+      allow create: if isAdmin()
+        && isValidId(briefingId)
+        && isValidVipBriefing(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(briefingId)
+        && isValidVipBriefing(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(briefingId);
     }
 
     // Admin Registry
