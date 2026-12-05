@@ -11,9 +11,23 @@ import { MiniAppPage } from './pages/MiniAppPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { useReducedMotion } from './hooks/useReducedMotion';
 
+const BASE_PREFIX = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+
 function normalizePath(pathname: string): string {
-  if (!pathname || pathname === '/') return '/';
-  return pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  let clean = pathname || '/';
+  if (BASE_PREFIX && clean.startsWith(BASE_PREFIX)) {
+    clean = clean.slice(BASE_PREFIX.length) || '/';
+  }
+  if (!clean.startsWith('/')) clean = `/${clean}`;
+  if (clean.length > 1 && clean.endsWith('/')) {
+    clean = clean.slice(0, -1);
+  }
+  return clean || '/';
+}
+
+function buildRouteUrl(routePath: string): string {
+  if (!BASE_PREFIX) return routePath;
+  return routePath === '/' ? `${BASE_PREFIX}/` : `${BASE_PREFIX}${routePath}`;
 }
 
 export default function App() {
@@ -33,7 +47,7 @@ export default function App() {
   const navigate = (target: string) => {
     const normalized = normalizePath(target);
     if (normalized === route) return;
-    window.history.pushState({}, '', normalized);
+    window.history.pushState({}, '', buildRouteUrl(normalized));
     setRoute(normalized);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };

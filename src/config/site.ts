@@ -12,7 +12,10 @@ export const SITE_CONFIG = {
     directCommissionRatePercent: 20,
   },
   social: {
-    websiteUrl: typeof window !== 'undefined' ? window.location.origin : '/',
+    websiteUrl:
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${import.meta.env.BASE_URL || '/'}`
+        : '/',
     telegramUrl:
       import.meta.env.VITE_SOCIAL_TELEGRAM_URL || 'https://t.me/+8tHk1CwKIIszZjBl',
     facebookUrl: import.meta.env.VITE_SOCIAL_FACEBOOK_URL || '',

@@ -5,16 +5,23 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const rawBase = process.env.VITE_BASE_PATH || '/';
+  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  let resolvedBase = normalizedBase;
+
   return {
+    base: normalizedBase,
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and writes a GitHub Pages SPA 404.html fallback
+      // so deep links (/app, /admin) work on both custom domains and project subpaths.
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'copy-unbundled-src-assets-and-gh-pages-404',
         apply: 'build',
+        configResolved(config): void {
+          resolvedBase = config.base.endsWith('/') ? config.base : `${config.base}/`;
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;
@@ -24,6 +31,26 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          if (fs.existsSync(distDir)) {
+            const redirectHtml = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>quidproquo.</title>
+    <script>
+      (function () {
+        var base = ${JSON.stringify(resolvedBase)};
+        var l = window.location;
+        sessionStorage.setItem('qpq_gh_redirect', l.pathname + l.search + l.hash);
+        l.replace(l.origin + base);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>
+`;
+            fs.writeFileSync(path.join(distDir, '404.html'), redirectHtml, 'utf8');
           }
         },
       },

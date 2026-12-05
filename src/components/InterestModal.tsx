@@ -132,7 +132,7 @@ export const InterestModal: React.FC<InterestModalProps> = ({
 
   const personalReferralUrl =
     memberProfile && typeof window !== 'undefined'
-      ? `${window.location.origin}/?ref=${memberProfile.referralCode}`
+      ? `${window.location.origin}${import.meta.env.BASE_URL || '/'}?ref=${memberProfile.referralCode}`
       : '';
 
   const copyLink = () => {
