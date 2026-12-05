@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInAnonymously,
   signInWithCustomToken,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   User,
@@ -143,6 +145,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    getRedirectResult(auth).catch(() => {
+      // Ignore silent redirect check failures
+    });
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
@@ -152,8 +157,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [loadProfileAndAdmin]);
 
   const signInWithGoogle = async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    return cred.user;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      return cred.user;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const message = err instanceof Error ? err.message : String(err);
+
+      if (code === 'auth/popup-blocked' || message.includes('popup-blocked')) {
+        const isTopWindow = typeof window !== 'undefined' && window.self === window.top;
+        if (isTopWindow) {
+          await signInWithRedirect(auth, googleProvider);
+          return null;
+        }
+        throw new Error(
+          'Your browser blocked the Google Sign-In popup inside this preview frame. Allow popups in your address bar, or open the live site in a full browser tab.'
+        );
+      }
+
+      if (code === 'auth/unauthorized-domain') {
+        throw new Error(
+          'This domain is not yet added under Firebase Console -> Authentication -> Settings -> Authorized domains.'
+        );
+      }
+
+      throw err;
+    }
   };
 
   const signInWithTelegram = useCallback(
