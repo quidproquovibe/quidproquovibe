@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-aqua: #68C9CD;
+  --color-midnight: #08191D;
+  --color-deep-ocean: #102B30;
+  --color-ice-aqua: #BDE9E7;
+  --color-cloud-white: #F5FAFA;
+  --color-muted-aqua: #9DBABC;
+  --color-aqua-border: #29494D;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #08191D;
+    color: #F5FAFA;
+    scroll-behavior: auto;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a {
+    cursor: pointer;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ticker-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-ticker {
+  animation: ticker-scroll 36s linear infinite;
+}
+
+.animate-ticker:hover {
+  animation-play-state: paused;
+}
+
+@keyframes subtle-wave {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) scale(1.02);
+  }
+}
+
+.animate-wave-slow {
+  animation: subtle-wave 9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ticker,
+  .animate-wave-slow {
+    animation: none !important;
+  }
+}
+
+/* Custom range slider for Commission Calculator */
+input[type="range"].aqua-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].aqua-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(104, 201, 205, 0.18);
+  border: 1px solid #29494D;
+}
+
+input[type="range"].aqua-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -8px;
+  height: 22px;
+  width: 22px;
+  border-radius: 9999px;
+  background: #68C9CD;
+  border: 2px solid #08191D;
+  box-shadow: 0 0 0 3px rgba(104, 201, 205, 0.25);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].aqua-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"].aqua-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(104, 201, 205, 0.18);
+  border: 1px solid #29494D;
+}
+
+input[type="range"].aqua-slider::-moz-range-thumb {
+  height: 22px;
+  width: 22px;
+  border-radius: 9999px;
+  background: #68C9CD;
+  border: 2px solid #08191D;
+  box-shadow: 0 0 0 3px rgba(104, 201, 205, 0.25);
+}

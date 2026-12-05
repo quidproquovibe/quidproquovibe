@@ -1,11 +1,35 @@
-<div align="center">
+# quidproquo.
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**Trade. Earn. Lead.**  
+*One ecosystem. Multiple opportunities.*
 
-  <h1>Built with AI Studio</h2>
+A modern fintech and trader development website with a connected Telegram Mini App accessible at `/app`.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Tech Stack
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- **Framework**: React 19 + TypeScript + Vite
+- **Styling**: Tailwind CSS v4 (Aqua Splash palette `#68C9CD` / `#08191D`)
+- **3D & Motion**: Three.js (PBR WebGL hero), GSAP ScrollTrigger, Motion (Framer Motion), Lenis smooth scroll
+- **Icons**: Lucide React
 
-</div>
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+Copy `.env.example` to `.env` to customize environment variables:
+
+```env
+VITE_SOCIAL_TELEGRAM_URL="https://t.me/+8tHk1CwKIIszZjBl"
+VITE_SOCIAL_FACEBOOK_URL=""
+VITE_TELEGRAM_BOT_USERNAME=""
+VITE_SUPABASE_URL=""
+VITE_SUPABASE_ANON_KEY=""
+VITE_MARKET_DATA_ENDPOINT=""
+```
+
+## Netlify Deployment
+
+`netlify.toml` is pre-configured with `npm run build`, publish directory `dist`, and SPA routing (`/* -> /index.html` status 200) so `/app` resolves directly.

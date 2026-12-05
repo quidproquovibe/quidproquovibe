@@ -1,0 +1,26 @@
+export const SITE_CONFIG = {
+  brandName: 'quidproquo.',
+  tagline: 'Trade. Earn. Lead.',
+  supportingTagline: 'One ecosystem. Multiple opportunities.',
+  philosophy: 'Value for value.',
+  latinMeaning: 'Something for something.',
+  pricing: {
+    packageName: 'quidproquo. Starter',
+    priceUsd: 50,
+    evaluationSizeUsd: 5000,
+    directCommissionUsd: 10,
+    directCommissionRatePercent: 20,
+  },
+  social: {
+    websiteUrl: typeof window !== 'undefined' ? window.location.origin : '/',
+    telegramUrl:
+      import.meta.env.VITE_SOCIAL_TELEGRAM_URL || 'https://t.me/+8tHk1CwKIIszZjBl',
+    facebookUrl: import.meta.env.VITE_SOCIAL_FACEBOOK_URL || '',
+    telegramBotUsername: import.meta.env.VITE_TELEGRAM_BOT_USERNAME || '',
+  },
+  integrations: {
+    supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
+    supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+    marketDataEndpoint: import.meta.env.VITE_MARKET_DATA_ENDPOINT || '',
+  },
+} as const;

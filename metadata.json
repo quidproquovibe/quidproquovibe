@@ -1,0 +1,6 @@
+{
+  "name": "quidproquo.",
+  "description": "Discover quidproquo, a trader development ecosystem connecting prop trading opportunities, education, retail partnerships and leadership.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

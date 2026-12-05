@@ -1,0 +1,587 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import {
+  adminMarkReferralRefunded,
+  adminUpdateLeadStatus,
+  adminUpdateMemberAccount,
+  adminVerifyStarterSale,
+  fetchAllLeadsAdmin,
+  fetchAllMembersAdmin,
+  fetchAllReferralsAdmin,
+  InterestLeadDoc,
+  MemberAccountType,
+  MemberProfile,
+  MemberRank,
+  ReferralRecord,
+} from '../services/firestoreService';
+
+interface AdminConsolePageProps {
+  onBackToSite: () => void;
+  onGoApp: () => void;
+}
+
+type AdminTab = 'referrals' | 'members' | 'leads';
+
+const RANKS: MemberRank[] = [
+  'Associate',
+  'Bronze',
+  'Silver',
+  'Gold',
+  'Platinum',
+  'Diamond',
+];
+
+export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
+  onBackToSite,
+  onGoApp,
+}) => {
+  const { user, authReady, isAdmin, signInWithGoogle, signOutUser } = useAuth();
+  const [activeTab, setActiveTab] = useState<AdminTab>('referrals');
+  const [members, setMembers] = useState<MemberProfile[]>([]);
+  const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
+  const [leads, setLeads] = useState<InterestLeadDoc[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const loadAdminData = useCallback(async () => {
+    if (!isAdmin) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const [m, r, l] = await Promise.all([
+        fetchAllMembersAdmin(),
+        fetchAllReferralsAdmin(),
+        fetchAllLeadsAdmin(),
+      ]);
+      setMembers(m);
+      setReferrals(r);
+      setLeads(l);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to load admin records.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (authReady && isAdmin) {
+      loadAdminData();
+    }
+  }, [authReady, isAdmin, loadAdminData]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#08191D] text-[#F5FAFA] flex items-center justify-center p-6">
+        <p className="text-sm text-[#9DBABC]">Verifying session...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#08191D] text-[#F5FAFA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-3xl p-8 bg-[#102B30] border border-[#29494D] text-center space-y-5">
+          <ShieldCheck className="w-10 h-10 text-[#68C9CD] mx-auto" />
+          <h1 className="font-display text-2xl font-bold">
+            quidproquo. Admin Console
+          </h1>
+          <p className="text-sm text-[#9DBABC] leading-relaxed">
+            Sign in with your authorized administrator Google account to manage referral
+            tracking, verify Starter sales, and review member progression.
+          </p>
+          <button
+            type="button"
+            onClick={() => signInWithGoogle()}
+            className="w-full min-h-[46px] px-5 py-3 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-sm hover:bg-[#BDE9E7] transition-colors"
+          >
+            Sign In with Google
+          </button>
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="w-full min-h-[42px] px-4 py-2 rounded-xl border border-[#29494D] text-xs text-[#9DBABC] hover:text-[#F5FAFA]"
+          >
+            Back to Website
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-[#08191D] text-[#F5FAFA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-3xl p-8 bg-[#102B30] border border-[#29494D] text-center space-y-5">
+          <XCircle className="w-10 h-10 text-rose-300 mx-auto" />
+          <h1 className="font-display text-2xl font-bold">Access Restricted</h1>
+          <p className="text-sm text-[#9DBABC] leading-relaxed">
+            Signed in as <span className="text-[#F5FAFA]">{user.email}</span>. This
+            account does not have administrator permissions.
+          </p>
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={onGoApp}
+              className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-[#68C9CD] text-[#08191D] font-semibold text-sm hover:bg-[#BDE9E7]"
+            >
+              Open Member App (/app)
+            </button>
+            <button
+              type="button"
+              onClick={() => signOutUser()}
+              className="w-full min-h-[44px] px-5 py-2.5 rounded-xl border border-[#29494D] text-xs text-[#9DBABC] hover:text-[#F5FAFA]"
+            >
+              Switch Account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const verifiedSalesCount = referrals.filter((r) => r.status === 'verified').length;
+  const totalCommissionUsd = referrals
+    .filter((r) => r.status === 'verified')
+    .reduce((sum, r) => sum + (r.commissionUsd || 0), 0);
+
+  const normalizedQuery = searchTerm.trim().toLowerCase();
+
+  const filteredReferrals = referrals.filter(
+    (r) =>
+      !normalizedQuery ||
+      r.referredName.toLowerCase().includes(normalizedQuery) ||
+      r.sponsorCode.toLowerCase().includes(normalizedQuery) ||
+      r.status.toLowerCase().includes(normalizedQuery)
+  );
+
+  const filteredMembers = members.filter(
+    (m) =>
+      !normalizedQuery ||
+      m.displayName.toLowerCase().includes(normalizedQuery) ||
+      m.email.toLowerCase().includes(normalizedQuery) ||
+      m.referralCode.toLowerCase().includes(normalizedQuery) ||
+      m.referredByCode.toLowerCase().includes(normalizedQuery)
+  );
+
+  const filteredLeads = leads.filter(
+    (l) =>
+      !normalizedQuery ||
+      l.name.toLowerCase().includes(normalizedQuery) ||
+      l.email.toLowerCase().includes(normalizedQuery) ||
+      l.referredByCode.toLowerCase().includes(normalizedQuery)
+  );
+
+  const handleVerifySale = async (referral: ReferralRecord) => {
+    setActionBusyId(referral.referredUid);
+    try {
+      await adminVerifyStarterSale(referral);
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Verification failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleRefund = async (referral: ReferralRecord) => {
+    setActionBusyId(referral.referredUid);
+    try {
+      await adminMarkReferralRefunded(referral);
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Refund update failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleMemberChange = async (
+    uid: string,
+    updates: { rank?: MemberRank; accountType?: MemberAccountType }
+  ) => {
+    setActionBusyId(uid);
+    try {
+      await adminUpdateMemberAccount(uid, updates);
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Update failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleLeadStatus = async (
+    leadId: string,
+    status: 'new' | 'contacted' | 'converted'
+  ) => {
+    setActionBusyId(leadId);
+    try {
+      await adminUpdateLeadStatus(leadId, status);
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Lead update failed.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#08191D] text-[#F5FAFA]">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-40 h-16 px-5 sm:px-8 bg-[#08191D]/92 backdrop-blur-md border-b border-[#29494D] flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9DBABC] hover:text-[#F5FAFA] min-h-[40px]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="hidden sm:inline">Website</span>
+          </button>
+          <span className="font-display text-lg font-bold">
+            quidproquo<span className="text-[#68C9CD]">.</span>{' '}
+            <span className="text-sm font-normal text-[#9DBABC]">Admin Console</span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={loadAdminData}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-[#29494D] text-xs font-medium text-[#BDE9E7] hover:border-[#68C9CD] transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={onGoApp}
+            className="px-4 py-2 min-h-[40px] rounded-xl bg-[#102B30] border border-[#29494D] text-xs font-medium text-[#F5FAFA] hover:border-[#68C9CD]"
+          >
+            /app
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-5 sm:px-8 py-8 space-y-8">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="p-4 rounded-2xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-200"
+          >
+            {errorMsg}
+          </div>
+        )}
+
+        {/* KPI Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-2xl p-6 bg-[#102B30]/75 border border-[#29494D]">
+            <p className="text-xs text-[#9DBABC]">Registered Accounts</p>
+            <p className="font-mono-tabular text-3xl font-bold text-[#F5FAFA] mt-2">
+              {members.length}
+            </p>
+          </div>
+          <div className="rounded-2xl p-6 bg-[#102B30]/75 border border-[#29494D]">
+            <p className="text-xs text-[#9DBABC]">Attributed Referrals</p>
+            <p className="font-mono-tabular text-3xl font-bold text-[#BDE9E7] mt-2">
+              {referrals.length}
+            </p>
+          </div>
+          <div className="rounded-2xl p-6 bg-[#102B30]/75 border border-[#29494D]">
+            <p className="text-xs text-[#9DBABC]">Verified $50 Sales</p>
+            <p className="font-mono-tabular text-3xl font-bold text-[#68C9CD] mt-2">
+              {verifiedSalesCount}
+            </p>
+          </div>
+          <div className="rounded-2xl p-6 bg-[#102B30]/75 border border-[#29494D]">
+            <p className="text-xs text-[#9DBABC]">Verified Direct Commissions</p>
+            <p className="font-mono-tabular text-3xl font-bold text-[#68C9CD] mt-2">
+              ${totalCommissionUsd}
+            </p>
+          </div>
+        </div>
+
+        {/* Tabs & Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            {(
+              [
+                { id: 'referrals', label: `Referrals (${referrals.length})` },
+                { id: 'members', label: `Members & Affiliates (${members.length})` },
+                { id: 'leads', label: `Interest Leads (${leads.length})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`px-4 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold transition-colors ${
+                  activeTab === t.id
+                    ? 'bg-[#68C9CD] text-[#08191D]'
+                    : 'bg-[#102B30]/70 border border-[#29494D] text-[#9DBABC] hover:text-[#F5FAFA]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-[#9DBABC] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search name, email, or QPQ code..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#102B30] border border-[#29494D] text-xs text-[#F5FAFA] placeholder:text-[#9DBABC]/60 focus:outline-none focus:border-[#68C9CD]"
+            />
+          </div>
+        </div>
+
+        {/* Tab Content */}
+        {activeTab === 'referrals' && (
+          <div className="rounded-2xl border border-[#29494D] bg-[#102B30]/55 overflow-hidden">
+            {filteredReferrals.length === 0 ? (
+              <div className="p-12 text-center text-sm text-[#9DBABC]">
+                No referral attribution records found yet. When a visitor signs up using a
+                ?ref=QPQ... link, their attribution record appears here.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-[#08191D] border-b border-[#29494D] text-xs text-[#9DBABC] uppercase">
+                    <tr>
+                      <th className="py-3.5 px-5">Referred Member</th>
+                      <th className="py-3.5 px-5">Sponsor Code</th>
+                      <th className="py-3.5 px-5">Package</th>
+                      <th className="py-3.5 px-5">Commission</th>
+                      <th className="py-3.5 px-5">Status</th>
+                      <th className="py-3.5 px-5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#29494D]/70">
+                    {filteredReferrals.map((ref) => {
+                      const busy = actionBusyId === ref.referredUid;
+                      return (
+                        <tr key={ref.referredUid} className="hover:bg-[#08191D]/40">
+                          <td className="py-4 px-5 font-medium text-[#F5FAFA]">
+                            {ref.referredName}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-[#68C9CD]">
+                            {ref.sponsorCode}
+                          </td>
+                          <td className="py-4 px-5 text-xs text-[#9DBABC]">
+                            {ref.packagePurchased === 'starter_50'
+                              ? 'Starter ($50)'
+                              : 'Free Registration'}
+                          </td>
+                          <td className="py-4 px-5 font-mono-tabular text-[#F5FAFA]">
+                            ${ref.commissionUsd}
+                          </td>
+                          <td className="py-4 px-5 text-xs font-mono-tabular">
+                            <span
+                              className={
+                                ref.status === 'verified'
+                                  ? 'text-[#68C9CD]'
+                                  : ref.status === 'refunded'
+                                  ? 'text-rose-300'
+                                  : 'text-[#BDE9E7]'
+                              }
+                            >
+                              {ref.status}
+                            </span>
+                          </td>
+                          <td className="py-4 px-5 text-right space-x-2 whitespace-nowrap">
+                            {ref.status !== 'verified' && ref.status !== 'refunded' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleVerifySale(ref)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#68C9CD] text-[#08191D] text-xs font-semibold hover:bg-[#BDE9E7] disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Verify $50 Sale (+$10)</span>
+                              </button>
+                            )}
+                            {ref.status !== 'refunded' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRefund(ref)}
+                                className="px-3 py-1.5 rounded-lg border border-[#29494D] text-xs text-[#9DBABC] hover:text-rose-300 hover:border-rose-400/50 disabled:opacity-50"
+                              >
+                                Refund
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'members' && (
+          <div className="rounded-2xl border border-[#29494D] bg-[#102B30]/55 overflow-hidden">
+            {filteredMembers.length === 0 ? (
+              <div className="p-12 text-center text-sm text-[#9DBABC]">
+                <Users className="w-8 h-8 text-[#68C9CD] mx-auto mb-3" />
+                No members or affiliates registered yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-[#08191D] border-b border-[#29494D] text-xs text-[#9DBABC] uppercase">
+                    <tr>
+                      <th className="py-3.5 px-5">Member</th>
+                      <th className="py-3.5 px-5">Own Ref Code</th>
+                      <th className="py-3.5 px-5">Referred By</th>
+                      <th className="py-3.5 px-5">Account Type</th>
+                      <th className="py-3.5 px-5">Sales / Comm</th>
+                      <th className="py-3.5 px-5">Rank</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#29494D]/70">
+                    {filteredMembers.map((m) => (
+                      <tr key={m.uid} className="hover:bg-[#08191D]/40">
+                        <td className="py-4 px-5">
+                          <div className="font-medium text-[#F5FAFA]">{m.displayName}</div>
+                          <div className="text-xs text-[#9DBABC]">
+                            {m.email}
+                            {m.telegramHandle ? ` · ${m.telegramHandle}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-4 px-5 font-mono-tabular text-xs text-[#68C9CD]">
+                          {m.referralCode}
+                        </td>
+                        <td className="py-4 px-5 font-mono-tabular text-xs text-[#9DBABC]">
+                          {m.referredByCode || 'Direct'}
+                        </td>
+                        <td className="py-4 px-5">
+                          <select
+                            aria-label={`Account type for ${m.displayName}`}
+                            value={m.accountType}
+                            disabled={actionBusyId === m.uid}
+                            onChange={(e) =>
+                              handleMemberChange(m.uid, {
+                                accountType: e.target.value as MemberAccountType,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-[#08191D] border border-[#29494D] text-xs text-[#F5FAFA]"
+                          >
+                            <option value="affiliate">Free Affiliate</option>
+                            <option value="starter_pending">Starter Pending</option>
+                            <option value="starter_active">Starter Active ($50)</option>
+                          </select>
+                        </td>
+                        <td className="py-4 px-5 font-mono-tabular text-xs text-[#F5FAFA]">
+                          {m.directSalesCount} sales · ${m.grossCommissionUsd}
+                        </td>
+                        <td className="py-4 px-5">
+                          <select
+                            aria-label={`Rank for ${m.displayName}`}
+                            value={m.rank}
+                            disabled={actionBusyId === m.uid}
+                            onChange={(e) =>
+                              handleMemberChange(m.uid, {
+                                rank: e.target.value as MemberRank,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-[#08191D] border border-[#29494D] text-xs text-[#F5FAFA]"
+                          >
+                            {RANKS.map((rk) => (
+                              <option key={rk} value={rk}>
+                                {rk}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'leads' && (
+          <div className="rounded-2xl border border-[#29494D] bg-[#102B30]/55 overflow-hidden">
+            {filteredLeads.length === 0 ? (
+              <div className="p-12 text-center text-sm text-[#9DBABC]">
+                No onboarding interest leads recorded yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-[#08191D] border-b border-[#29494D] text-xs text-[#9DBABC] uppercase">
+                    <tr>
+                      <th className="py-3.5 px-5">Lead</th>
+                      <th className="py-3.5 px-5">Pathway</th>
+                      <th className="py-3.5 px-5">Sponsor Code</th>
+                      <th className="py-3.5 px-5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#29494D]/70">
+                    {filteredLeads.map((lead) => (
+                      <tr key={lead.id} className="hover:bg-[#08191D]/40">
+                        <td className="py-4 px-5">
+                          <div className="font-medium text-[#F5FAFA]">{lead.name}</div>
+                          <div className="text-xs text-[#9DBABC]">
+                            {lead.email}
+                            {lead.telegramHandle ? ` · ${lead.telegramHandle}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-4 px-5 text-xs text-[#BDE9E7]">
+                          {lead.pathway}
+                        </td>
+                        <td className="py-4 px-5 font-mono-tabular text-xs text-[#68C9CD]">
+                          {lead.referredByCode || 'None'}
+                        </td>
+                        <td className="py-4 px-5">
+                          <select
+                            aria-label={`Lead status for ${lead.name}`}
+                            value={lead.status}
+                            disabled={actionBusyId === lead.id}
+                            onChange={(e) =>
+                              handleLeadStatus(
+                                lead.id,
+                                e.target.value as 'new' | 'contacted' | 'converted'
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-[#08191D] border border-[#29494D] text-xs text-[#F5FAFA]"
+                          >
+                            <option value="new">New</option>
+                            <option value="contacted">Contacted</option>
+                            <option value="converted">Converted</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};
